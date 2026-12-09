@@ -1,0 +1,34 @@
+package com.viknikux.belltime.data.entity
+
+import androidx.room.Entity
+import androidx.room.ColumnInfo
+import androidx.room.PrimaryKey
+
+@Entity(tableName = "app_settings")
+data class AppSettings(
+    @PrimaryKey
+    val id: Long = 1,
+    val accentColor: String = "SYSTEM",
+    val displayMode: String = "SYSTEM", // "SYSTEM", "LIGHT", "DARK", "OLED", "TIME_CYCLE"
+    val isDndAutoEnabled: Boolean = false,
+    val dndMode: String = "DND", // "DND", "SILENT", "VIBRATE"
+    val dndRestoreMode: String = "RESTORE_PREVIOUS", // "RESTORE_PREVIOUS", "NORMAL"
+    val opacityWidget: Float = 1.0f,
+    val offHoursWidgetMode: String = "NOT_IN_SCHOOL", // "NOT_IN_SCHOOL", "SHOW_REMINDERS", "HIDDEN"
+    @ColumnInfo(defaultValue = "'SYSTEM'") val widgetBackgroundColor: String = "SYSTEM",
+    @ColumnInfo(defaultValue = "'FLOATING'") val navigationBarMode: String = "FLOATING", // "FLOATING", "DOCKED"
+    @ColumnInfo(defaultValue = "0") val disableAnimations: Boolean = false,
+    @ColumnInfo(defaultValue = "'1,2,3,4,5'") val activeSchoolDays: String = "1,2,3,4,5", // ISO day numbers: Monday=1 ... Sunday=7
+    @ColumnInfo(defaultValue = "25") val focusMinutes: Int = 25,
+    @ColumnInfo(defaultValue = "5") val shortBreakMinutes: Int = 5,
+    @ColumnInfo(defaultValue = "15") val longBreakMinutes: Int = 15,
+    @ColumnInfo(defaultValue = "4") val focusIntervalsBeforeLongBreak: Int = 4,
+    @ColumnInfo(defaultValue = "4") val focusTargetRounds: Int = 4, // 0 means continuous
+    @ColumnInfo(defaultValue = "0") val focusAutoStartBreaks: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val focusAutoStartWork: Boolean = false,
+    @ColumnInfo(defaultValue = "'NOTIFICATION'") val focusAlertMethod: String = "NOTIFICATION", // SOUND, VIBRATION, VISUAL, NOTIFICATION
+    @ColumnInfo(defaultValue = "'DEFAULT'") val focusAlertTone: String = "DEFAULT",
+    @ColumnInfo(defaultValue = "1") val reminderNotificationsEnabled: Boolean = true,
+    @ColumnInfo(defaultValue = "0") val defaultReminderLeadMinutes: Int = 0,
+    @ColumnInfo(defaultValue = "0") val onboardingCompleted: Boolean = false
+)

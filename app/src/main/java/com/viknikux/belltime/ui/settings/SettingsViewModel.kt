@@ -1,0 +1,331 @@
+package com.viknikux.belltime.ui.settings
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.viknikux.belltime.BellTimeApplication
+import com.viknikux.belltime.automation.DndAutomationManager
+import com.viknikux.belltime.data.entity.AppSettings
+import com.viknikux.belltime.data.entity.PeriodConfig
+import com.viknikux.belltime.data.entity.ScheduleProfile
+import com.viknikux.belltime.data.repository.PeriodConfigRepository
+import com.viknikux.belltime.data.repository.ScheduleProfileRepository
+import com.viknikux.belltime.data.repository.SettingsRepository
+import com.viknikux.belltime.receiver.GlanceUpdateReceiver
+import com.viknikux.belltime.service.LiveGlanceForegroundService
+import com.viknikux.belltime.util.TimeUtils
+import com.viknikux.belltime.util.ProfileRestartManager
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+
+data class SettingsUiState(
+    val accentColor: String = "SYSTEM",
+    val displayMode: String = "SYSTEM",
+    val isDndAutoEnabled: Boolean = false,
+    val dndMode: String = "DND",
+    val dndRestoreMode: String = "RESTORE_PREVIOUS",
+    val opacityWidget: Float = 1.0f,
+    val offHoursWidgetMode: String = "NOT_IN_SCHOOL",
+    val widgetBackgroundColor: String = "SYSTEM",
+    val navigationBarMode: String = "FLOATING",
+    val disableAnimations: Boolean = false,
+    val activeSchoolDays: Set<Int> = setOf(1, 2, 3, 4, 5),
+    val reminderNotificationsEnabled: Boolean = true,
+    val defaultReminderLeadMinutes: Int = 0,
+    val hasDndPermission: Boolean = false,
+    val profiles: List<ScheduleProfile> = emptyList(),
+    val periodConfigs: List<PeriodConfig> = emptyList(),
+    val selectedMasterShift: Int = 1,
+    val isSwitchingProfile: Boolean = false
+) {
+    val activeProfileName: String
+        get() = profiles.find { it.isSelected }?.name ?: "Default Profile"
+}
+
+class SettingsViewModel(
+    private val settingsRepository: SettingsRepository,
+    private val profileRepository: ScheduleProfileRepository,
+    private val periodConfigRepository: PeriodConfigRepository
+) : ViewModel() {
+
+    private val settingsWriteMutex = Mutex()
+
+    private val _uiState = MutableStateFlow(SettingsUiState())
+    val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
+
+    init {
+        loadSettings()
+        loadProfiles()
+        loadPeriodConfigs()
+    }
+
+    private fun loadPeriodConfigs() {
+        viewModelScope.launch {
+            periodConfigRepository.allPeriodConfigs.collect { configs ->
+                _uiState.update { it.copy(periodConfigs = configs) }
+            }
+        }
+    }
+
+    private fun loadSettings() {
+        viewModelScope.launch {
+            val settings = settingsRepository.getSettingsSync() ?: AppSettings()
+            _uiState.update {
+                it.copy(
+                    accentColor = settings.accentColor,
+                    displayMode = settings.displayMode,
+                    isDndAutoEnabled = settings.isDndAutoEnabled,
+                    dndMode = settings.dndMode,
+                    dndRestoreMode = settings.dndRestoreMode,
+                    opacityWidget = settings.opacityWidget,
+                    offHoursWidgetMode = settings.offHoursWidgetMode,
+                    widgetBackgroundColor = settings.widgetBackgroundColor,
+                    navigationBarMode = settings.navigationBarMode,
+                    disableAnimations = settings.disableAnimations,
+                    reminderNotificationsEnabled = settings.reminderNotificationsEnabled,
+                    defaultReminderLeadMinutes = settings.defaultReminderLeadMinutes,
+                    activeSchoolDays = settings.activeSchoolDays.split(',').mapNotNull { it.toIntOrNull() }.filter { it in 1..7 }.toSet()
+                )
+            }
+        }
+    }
+
+    private fun loadProfiles() {
+        viewModelScope.launch {
+            val list = profileRepository.getAllProfilesSync()
+            if (list.isEmpty()) {
+                val defaultId = profileRepository.insertProfile(ScheduleProfile(name = "Default Profile", isSelected = true))
+                _uiState.update { it.copy(profiles = listOf(ScheduleProfile(id = defaultId, name = "Default Profile", isSelected = true))) }
+            } else {
+                _uiState.update { it.copy(profiles = list) }
+            }
+        }
+    }
+
+    fun createProfile(name: String) {
+        viewModelScope.launch {
+            if (name.isNotBlank()) {
+                val app = BellTimeApplication.instance
+                GlanceUpdateReceiver.cancelAlarms(app)
+                LiveGlanceForegroundService.stop(app)
+
+                profileRepository.insertAndActivateProfile(
+                    ScheduleProfile(name = name.trim(), isSelected = false)
+                )
+                ProfileRestartManager.restart(app, initialRoute = "onboarding")
+            }
+        }
+    }
+
+    fun renameProfile(profile: ScheduleProfile, newName: String) {
+        viewModelScope.launch {
+            if (newName.isNotBlank()) {
+                profileRepository.updateProfile(profile.copy(name = newName.trim()))
+                loadProfiles()
+            }
+        }
+    }
+
+    fun switchProfile(profileId: Long) {
+        viewModelScope.launch {
+            val profiles = profileRepository.getAllProfilesSync()
+            if (profiles.none { it.id == profileId } || profiles.firstOrNull { it.isSelected }?.id == profileId) {
+                return@launch
+            }
+
+            val app = BellTimeApplication.instance
+            _uiState.update { it.copy(isSwitchingProfile = true) }
+            GlanceUpdateReceiver.cancelAlarms(app)
+            LiveGlanceForegroundService.stop(app)
+
+            profileRepository.setActiveProfile(profileId)
+            // Give Compose a frame to present the transition before the clean process restart.
+            delay(350)
+            ProfileRestartManager.restart(app)
+        }
+    }
+
+    fun deleteProfile(profile: ScheduleProfile) {
+        viewModelScope.launch {
+            val profiles = profileRepository.getAllProfilesSync()
+            if (profiles.size > 1) {
+                val deletingActiveProfile = profiles.firstOrNull { it.isSelected }?.id == profile.id
+                val replacementProfile = if (deletingActiveProfile) {
+                    profiles.firstOrNull { it.id != profile.id }
+                } else {
+                    null
+                }
+
+                if (deletingActiveProfile && replacementProfile == null) return@launch
+
+                if (deletingActiveProfile) {
+                    val app = BellTimeApplication.instance
+                    GlanceUpdateReceiver.cancelAlarms(app)
+                    LiveGlanceForegroundService.stop(app)
+                    profileRepository.deleteProfileAndActivate(profile.id, replacementProfile!!.id)
+                    ProfileRestartManager.restart(app)
+                } else {
+                    profileRepository.deleteProfile(profile)
+                    loadProfiles()
+                }
+            }
+        }
+    }
+
+    fun persistSettings() {
+        viewModelScope.launch {
+            persistCurrentSettings()
+        }
+    }
+
+    suspend fun persistCurrentSettings() {
+        settingsWriteMutex.withLock {
+            val state = _uiState.value
+            val existing = settingsRepository.getSettingsSync() ?: AppSettings()
+            val settings = existing.copy(
+                accentColor = state.accentColor,
+                displayMode = state.displayMode,
+                isDndAutoEnabled = state.isDndAutoEnabled,
+                dndMode = state.dndMode,
+                dndRestoreMode = state.dndRestoreMode,
+                opacityWidget = state.opacityWidget,
+                offHoursWidgetMode = state.offHoursWidgetMode,
+                widgetBackgroundColor = state.widgetBackgroundColor,
+                navigationBarMode = state.navigationBarMode,
+                disableAnimations = state.disableAnimations,
+                activeSchoolDays = state.activeSchoolDays.sorted().joinToString(","),
+                reminderNotificationsEnabled = state.reminderNotificationsEnabled,
+                defaultReminderLeadMinutes = state.defaultReminderLeadMinutes
+            )
+            settingsRepository.saveSettings(settings)
+        }
+        GlanceUpdateReceiver.enqueueUpdate(BellTimeApplication.instance)
+    }
+
+    fun checkDndPermission(context: Context) {
+        val hasPermission = DndAutomationManager.hasNotificationPolicyPermission(context)
+        _uiState.update { it.copy(hasDndPermission = hasPermission) }
+    }
+
+    fun setAccentColor(color: String) {
+        _uiState.update { it.copy(accentColor = color) }
+        persistSettings()
+    }
+
+    fun setDisplayMode(mode: String) {
+        _uiState.update { it.copy(displayMode = mode) }
+        BellTimeApplication.instance.getSharedPreferences("belltime_theme", android.content.Context.MODE_PRIVATE)
+            .edit().putString("display_mode", mode).apply()
+        persistSettings()
+    }
+
+    fun setDndAutoEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(isDndAutoEnabled = enabled) }
+        persistSettings()
+    }
+
+    fun setDndMode(mode: String) {
+        _uiState.update { it.copy(dndMode = mode) }
+        persistSettings()
+    }
+
+    fun setDndRestoreMode(mode: String) {
+        _uiState.update { it.copy(dndRestoreMode = mode) }
+        persistSettings()
+    }
+
+    fun setOpacityWidget(opacity: Float, persist: Boolean = true) {
+        _uiState.update { it.copy(opacityWidget = opacity) }
+        if (persist) persistSettings()
+    }
+
+    fun setOffHoursWidgetMode(mode: String) {
+        _uiState.update { it.copy(offHoursWidgetMode = mode) }
+        persistSettings()
+    }
+
+    fun setWidgetBackgroundColor(color: String) {
+        val normalized = if (color.equals("SYSTEM", ignoreCase = true) || color.isBlank()) "SYSTEM" else color.trim()
+        _uiState.update { it.copy(widgetBackgroundColor = normalized) }
+        persistSettings()
+    }
+
+    fun setNavigationBarMode(mode: String) {
+        _uiState.update { it.copy(navigationBarMode = if (mode == "DOCKED") "DOCKED" else "FLOATING") }
+        persistSettings()
+    }
+
+    fun setDisableAnimations(disabled: Boolean) {
+        _uiState.update { it.copy(disableAnimations = disabled) }
+        persistSettings()
+    }
+
+    fun setSchoolDayEnabled(day: Int, enabled: Boolean) {
+        if (day !in 1..7) return
+        _uiState.update { state ->
+            state.copy(activeSchoolDays = if (enabled) state.activeSchoolDays + day else state.activeSchoolDays - day)
+        }
+        persistSettings()
+    }
+
+    fun setReminderNotificationsEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(reminderNotificationsEnabled = enabled) }
+        persistSettings()
+    }
+
+    fun setDefaultReminderLeadMinutes(minutes: Int) {
+        _uiState.update { it.copy(defaultReminderLeadMinutes = minutes.coerceIn(0, 10_080)) }
+        persistSettings()
+    }
+
+    fun setSelectedMasterShift(shift: Int) {
+        _uiState.update { it.copy(selectedMasterShift = shift) }
+    }
+
+    fun savePeriodConfig(periodNumber: Int, shiftType: Int, startTimeMinutes: Int, endTimeMinutes: Int) {
+        viewModelScope.launch {
+            val existing = periodConfigRepository.getAllPeriodConfigsSync().firstOrNull {
+                it.periodNumber == periodNumber && it.shiftType == shiftType
+            }
+            if (existing != null) {
+                periodConfigRepository.updatePeriodConfig(
+                    existing.copy(startTimeMinutes = startTimeMinutes, endTimeMinutes = endTimeMinutes)
+                )
+            } else {
+                periodConfigRepository.insertPeriodConfig(
+                    PeriodConfig(
+                        periodNumber = periodNumber,
+                        shiftType = shiftType,
+                        startTimeMinutes = startTimeMinutes,
+                        endTimeMinutes = endTimeMinutes
+                    )
+                )
+            }
+            GlanceUpdateReceiver.enqueueUpdate(BellTimeApplication.instance)
+        }
+    }
+
+    fun deletePeriodConfig(config: PeriodConfig) {
+        viewModelScope.launch {
+            periodConfigRepository.deletePeriodConfig(config)
+            GlanceUpdateReceiver.enqueueUpdate(BellTimeApplication.instance)
+        }
+    }
+
+    companion object {
+        fun factory(): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                val app = BellTimeApplication.instance
+                return SettingsViewModel(app.settingsRepository, app.scheduleProfileRepository, app.periodConfigRepository) as T
+            }
+        }
+    }
+}

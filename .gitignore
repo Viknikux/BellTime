@@ -1,0 +1,34 @@
+# Gradle
+.gradle/
+build/
+/build/
+**/build/
+*.gradle/
+
+# IDE / Editor
+.idea/
+.idea/workspace.xml
+*.iml
+*.iws
+*.ipr
+.kotlin/
+.agent/
+
+# Local configuration & secrets
+local.properties
+/local.properties
+*.keystore
+*.jks
+
+# Temporary artifacts & scratch scripts
+.artifacts/
+scratch/
+captures/
+.externalNativeBuild/
+.cxx/
+.DS_Store
+Thumbs.db
+
+# Output binaries
+*.apk
+*.aab

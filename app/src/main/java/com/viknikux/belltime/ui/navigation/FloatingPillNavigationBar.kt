@@ -1,0 +1,527 @@
+package com.viknikux.belltime.ui.navigation
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
+import androidx.navigation3.runtime.NavKey
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.roundToInt
+
+internal const val DOCKED_NAV_BAR_HEIGHT_DP = 76
+
+data class BottomNavItem(
+    val route: NavKey,
+    val label: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector
+)
+
+private fun isNavItemSelected(item: BottomNavItem, currentKey: NavKey): Boolean =
+    when {
+        item.route is StudyRoute -> currentKey is StudyRoute || currentKey is FocusTimerRoute
+        item.route is FocusTimerRoute -> currentKey is FocusTimerRoute
+        item.route == SettingsRoute && (
+            currentKey is ShiftRotationRoute || currentKey is AboutRoute || currentKey is DeveloperModeRoute
+        ) -> true
+        else -> item.route == currentKey
+    }
+
+/**
+ * Pure geometry of the dock for a given (fractional) selection position.
+ * Everything - tab widths, tab starts and the highlight pill - is derived from this one number,
+ * so the pill and the neighbouring icons are always perfectly in sync and nothing needs to be
+ * measured after the fact (no onGloballyPositioned => no mid-animation feedback loops).
+ */
+private class TabGeometry(val widths: FloatArray, val starts: FloatArray)
+
+private fun computeTabGeometry(
+    position: Float,
+    total: Float,
+    expandedWidths: FloatArray,
+    minCompact: Float
+): TabGeometry {
+    val n = expandedWidths.size
+    if (n <= 1) return TabGeometry(floatArrayOf(total), floatArrayOf(0f))
+
+    val pos = position.coerceIn(0f, (n - 1).toFloat())
+    val base = total / n
+    val maxSelected = maxOf(base, total - minCompact * (n - 1))
+    val selected = FloatArray(n) { expandedWidths[it].coerceIn(base, maxSelected) }
+    val weights = FloatArray(n) { maxOf(0f, 1f - abs(pos - it)) }
+
+    var selectedBlend = 0f
+    for (i in 0 until n) selectedBlend += weights[i] * selected[i]
+    // Remaining space is shared by the compact tabs; widths always sum to `total`.
+    val compact = (total - selectedBlend) / (n - 1)
+
+    val widths = FloatArray(n) { compact + weights[it] * (selected[it] - compact) }
+    val starts = FloatArray(n)
+    var running = 0f
+    for (i in 0 until n) {
+        starts[i] = running
+        running += widths[i]
+    }
+    return TabGeometry(widths, starts)
+}
+
+/** Left edge and width of the highlight for a (fractional) position. */
+private fun pillRectFor(geometry: TabGeometry, position: Float): Pair<Float, Float> {
+    val n = geometry.widths.size
+    if (n <= 1) return 0f to geometry.widths[0]
+    val pos = position.coerceIn(0f, (n - 1).toFloat())
+    val a = floor(pos).toInt().coerceAtMost(n - 2)
+    val f = pos - a
+    return lerp(geometry.starts[a], geometry.starts[a + 1], f) to
+            lerp(geometry.widths[a], geometry.widths[a + 1], f)
+}
+
+private fun indexAt(geometry: TabGeometry, x: Float): Int {
+    for (i in geometry.widths.indices) {
+        if (x < geometry.starts[i] + geometry.widths[i]) return i
+    }
+    return geometry.widths.lastIndex
+}
+
+@Composable
+fun FloatingPillNavigationBar(
+    bottomNavItems: List<BottomNavItem>,
+    currentKey: NavKey,
+    animatedNavBarOffset: Float,
+    onTabSelected: (NavKey) -> Unit,
+    isDocked: Boolean = false,
+    disableAnimations: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val density = LocalDensity.current
+    val pillOffsetDp = with(density) { (-animatedNavBarOffset).toDp() }
+
+    val navBarBottomPx = WindowInsets.navigationBars.getBottom(density)
+    val navBarBottomDp = with(density) { navBarBottomPx.toDp() }
+    val imeBottomPx = WindowInsets.ime.getBottom(density)
+    val imeBottomDp = with(density) { imeBottomPx.toDp() }
+
+    val smartBottomPadding = when {
+        imeBottomPx > 0 -> imeBottomDp + 12.dp
+        // 3-button navigation: large bottom inset (> 40.dp)
+        navBarBottomDp > 40.dp -> navBarBottomDp + 12.dp
+        // Gesture navigation: small bottom inset, tight and natural padding
+        else -> maxOf(navBarBottomDp + 8.dp, 16.dp)
+    }
+
+    if (isDocked) {
+        val dockSelectionColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
+        val dockBottomPadding = if (imeBottomPx > 0) imeBottomDp else navBarBottomDp
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .background(Color(0xFF0B0C10))
+                .padding(bottom = dockBottomPadding),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            Surface(
+                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+                color = Color(0xFF0B0C10),
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(DOCKED_NAV_BAR_HEIGHT_DP.dp).padding(horizontal = 8.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    bottomNavItems.forEach { item ->
+                        val selected = isNavItemSelected(item, currentKey)
+                        val contentColor = if (selected) Color(0xFFF5F3FA) else Color(0xFF92919D)
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clickable(
+                                    role = Role.Tab,
+                                    indication = null,
+                                    interactionSource = remember { MutableInteractionSource() }
+                                ) { if (!selected) onTabSelected(item.route) }
+                                .padding(vertical = 2.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .height(30.dp)
+                                    .wrapContentWidth()
+                                    .clip(CircleShape)
+                                    .background(if (selected) dockSelectionColor else Color.Transparent)
+                                    .padding(horizontal = 13.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(item.icon, contentDescription = item.label, tint = contentColor, modifier = Modifier.size(19.dp))
+                            }
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                item.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = contentColor,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    val outerHeight = 64.dp
+    val containerModifier = if (isDocked) {
+        modifier.offset(y = pillOffsetDp).padding(bottom = navBarBottomDp).fillMaxWidth()
+    } else {
+        modifier.offset(y = pillOffsetDp).padding(bottom = smartBottomPadding).fillMaxWidth().padding(horizontal = 24.dp)
+    }
+
+    Box(
+        modifier = containerModifier,
+        contentAlignment = Alignment.Center
+    ) {
+        val scope = rememberCoroutineScope()
+        val haptic = LocalHapticFeedback.current
+
+        // ── Concentric geometry: one uniform inset all around the dock ──────────────────────
+        val innerPadding = 6.dp
+        val innerHeight = outerHeight - (innerPadding * 2)
+
+        val currentIndex = bottomNavItems.indexOfFirst { isNavItemSelected(it, currentKey) }.coerceAtLeast(0)
+
+        // The tab we are (animating) towards. Kept locally so the highlight starts moving on the
+        // very first frame instead of waiting for the navigation state to round-trip.
+        var targetIndex by remember { mutableIntStateOf(currentIndex) }
+        LaunchedEffect(currentIndex) { targetIndex = currentIndex }
+
+        // Single animated value that drives pill + tab widths + icon positions.
+        val selectionPosition = remember { Animatable(currentIndex.toFloat()) }
+        LaunchedEffect(targetIndex, disableAnimations) {
+            if (disableAnimations) {
+                selectionPosition.snapTo(targetIndex.toFloat())
+            } else {
+                selectionPosition.animateTo(
+                    targetIndex.toFloat(),
+                    spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium)
+                )
+            }
+        }
+
+        // Grab / drag state
+        var isGrabbed by remember { mutableStateOf(false) }
+        var previewIndex by remember { mutableIntStateOf(currentIndex) }
+        var dragLeft by remember { mutableFloatStateOf(0f) }
+        var dragWidth by remember { mutableFloatStateOf(0f) }
+        // 1 = pill is fully under the finger, 0 = pill is fully driven by the layout.
+        val dragBlend = remember { Animatable(0f) }
+
+        val animatedGrabExtraH by animateDpAsState(
+            targetValue = if (isGrabbed) 6.dp else 0.dp,
+            animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+            label = "pillGrabExtraH"
+        )
+        val animatedGrabExtraV by animateDpAsState(
+            targetValue = if (isGrabbed) 10.dp else 0.dp, // 6dp inset + 4dp beyond the dock edge
+            animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+            label = "pillGrabExtraV"
+        )
+        val animatedPillShadow by animateDpAsState(
+            targetValue = if (isGrabbed) 12.dp else 3.dp,
+            animationSpec = spring(stiffness = Spring.StiffnessMedium),
+            label = "pillShadow"
+        )
+        val grabExtraH = if (disableAnimations) if (isGrabbed) 6.dp else 0.dp else animatedGrabExtraH
+        val grabExtraV = if (disableAnimations) if (isGrabbed) 10.dp else 0.dp else animatedGrabExtraV
+        val pillShadow = if (disableAnimations) if (isGrabbed) 12.dp else 3.dp else animatedPillShadow
+
+        val textMeasurer = rememberTextMeasurer()
+        val labelStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+        val labelWidthsPx = remember(bottomNavItems, labelStyle) {
+            bottomNavItems.map {
+                textMeasurer.measure(AnnotatedString(it.label), style = labelStyle).size.width.toFloat()
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(outerHeight)
+        ) {
+            // Dock background
+            Surface(
+                shape = if (isDocked) RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp) else CircleShape,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                tonalElevation = if (isDocked) 2.dp else 6.dp,
+                shadowElevation = if (isDocked) 0.dp else 10.dp,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (isDocked) Modifier else Modifier.border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        shape = CircleShape
+                    ))
+            ) {}
+
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                contentAlignment = Alignment.TopStart
+            ) {
+                val totalPx = constraints.maxWidth.toFloat()
+                val itemCount = bottomNavItems.size
+                val extraPerTabPx = with(density) { 50.dp.toPx() } // 20 icon + 6 gap + 24 padding
+                val minCompactPx = with(density) { 44.dp.toPx() }
+                val gapPx = with(density) { 6.dp.toPx() }
+                val iconPx = with(density) { 20.dp.toPx() }
+
+                val expandedWidths = FloatArray(itemCount) { labelWidthsPx[it] + extraPerTabPx }
+
+                // Derived purely from the animated position - no layout callbacks.
+                val position = selectionPosition.value
+                val geometry = computeTabGeometry(position, totalPx, expandedWidths, minCompactPx)
+                val (layoutLeft, layoutWidth) = pillRectFor(geometry, position)
+
+                val blend = dragBlend.value
+                val displayedLeft = lerp(layoutLeft, dragLeft, blend)
+                val displayedWidth = lerp(layoutWidth, dragWidth, blend)
+
+                val latestGeometry by rememberUpdatedState(geometry)
+                val latestTotal by rememberUpdatedState(totalPx)
+                val latestLeft by rememberUpdatedState(displayedLeft)
+                val latestWidth by rememberUpdatedState(displayedWidth)
+                val latestCurrentKey by rememberUpdatedState(currentKey)
+                val latestOnTabSelected by rememberUpdatedState(onTabSelected)
+                val latestDisableAnimations by rememberUpdatedState(disableAnimations)
+
+                // ── Highlight pill (sibling, so it can grow beyond the dock without clipping) ──
+                val extraHPx = with(density) { grabExtraH.coerceAtLeast(0.dp).toPx() }
+                val extraVPx = with(density) { grabExtraV.coerceAtLeast(0.dp).toPx() }
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f),
+                    tonalElevation = 2.dp,
+                    shadowElevation = pillShadow,
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                (displayedLeft - extraHPx).roundToInt(),
+                                (-extraVPx).roundToInt()
+                            )
+                        }
+                        .width(with(density) { (displayedWidth + extraHPx * 2).toDp() })
+                        .height(innerHeight + grabExtraV.coerceAtLeast(0.dp) * 2)
+                ) {}
+
+                // ── Tabs + gesture layer ────────────────────────────────────────────────────
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(itemCount) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val hitLeft = latestLeft
+                                val hitRight = latestLeft + latestWidth
+                                if (down.position.x !in hitLeft..hitRight) return@awaitEachGesture
+
+                                // ── Grab ────────────────────────────────────────────────
+                                dragLeft = latestLeft
+                                dragWidth = latestWidth
+                                val maxLeft = { (latestTotal - dragWidth).coerceAtLeast(0f) }
+                                previewIndex = indexAt(latestGeometry, dragLeft + dragWidth / 2f)
+                                isGrabbed = true
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                scope.launch { dragBlend.snapTo(1f) }
+
+                                fun moveBy(dx: Float) {
+                                    dragLeft = (dragLeft + dx).coerceIn(0f, maxLeft())
+                                    val idx = indexAt(latestGeometry, dragLeft + dragWidth / 2f)
+                                    if (idx != previewIndex) {
+                                        previewIndex = idx
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                }
+
+                                // ── Drag ────────────────────────────────────────────────
+                                val slop = awaitHorizontalTouchSlopOrCancellation(down.id) { change, overSlop ->
+                                    change.consume()
+                                    moveBy(overSlop)
+                                }
+                                var dragFinished = false
+                                if (slop != null) {
+                                    dragFinished = horizontalDrag(slop.id) { change ->
+                                        moveBy(change.positionChange().x)
+                                        change.consume()
+                                    }
+                                }
+
+                                // ── Release: snap onto the tab under the pill ───────────
+                                val settleIndex = if (slop == null || dragFinished) previewIndex else targetIndex
+                                isGrabbed = false
+                                targetIndex = settleIndex
+                                scope.launch {
+                                    if (latestDisableAnimations) dragBlend.snapTo(0f)
+                                    else dragBlend.animateTo(
+                                        0f,
+                                        spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
+                                    )
+                                }
+                                val item = bottomNavItems[settleIndex]
+                                if (!isNavItemSelected(item, latestCurrentKey)) {
+                                    latestOnTabSelected(item.route)
+                                }
+                            }
+                        },
+                    horizontalArrangement = Arrangement.Start,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    bottomNavItems.forEachIndexed { index, item ->
+                        val highlighted = if (isGrabbed) previewIndex == index else targetIndex == index
+                        val targetContentColor = if (highlighted) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        val animatedContentColor by animateColorAsState(
+                            targetValue = targetContentColor,
+                            animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
+                            label = "navItemColor_$index"
+                        )
+                        val contentColor = if (disableAnimations) targetContentColor else animatedContentColor
+
+                        // Label fade is independent of the pill spring: it never blocks or delays it.
+                        val showLabel = targetIndex == index && !isGrabbed
+                        val animatedTextAlpha by animateFloatAsState(
+                            targetValue = if (showLabel) 1f else 0f,
+                            animationSpec = if (showLabel) tween(200, delayMillis = 60) else tween(80),
+                            label = "textAlpha_$index"
+                        )
+                        val textAlpha = if (disableAnimations) if (showLabel) 1f else 0f else animatedTextAlpha
+
+                        // How "selected" this tab currently is (1 = fully expanded). Used only to
+                        // reserve horizontal room so the icon glides to its centred position.
+                        val reveal = (1f - abs(position - index)).coerceIn(0f, 1f)
+                        val tabWidth = with(density) { geometry.widths[index].toDp() }
+                        val labelRevealWidth = with(density) { (labelWidthsPx[index] * reveal).toDp() }
+                        val gapWidth = with(density) { (gapPx * reveal).toDp() }
+
+                        Box(
+                            modifier = Modifier
+                                .width(tabWidth)
+                                .fillMaxHeight()
+                                .clickable(
+                                    role = Role.Tab,
+                                    indication = null,
+                                    interactionSource = remember { MutableInteractionSource() }
+                                ) {
+                                    targetIndex = index
+                                    previewIndex = index
+                                    if (currentKey != item.route) onTabSelected(item.route)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = item.icon,
+                                    contentDescription = item.label,
+                                    tint = contentColor,
+                                    modifier = Modifier.size(with(density) { iconPx.toDp() })
+                                )
+                                Spacer(Modifier.width(gapWidth))
+                                Box(
+                                    modifier = Modifier
+                                        .width(labelRevealWidth)
+                                        .clipToBounds()
+                                ) {
+                                    Text(
+                                        text = item.label,
+                                        style = labelStyle,
+                                        color = contentColor,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier
+                                            .wrapContentWidth(Alignment.Start, unbounded = true)
+                                            .graphicsLayer { alpha = textAlpha }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

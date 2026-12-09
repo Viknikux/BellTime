@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">BellTime</string>
+    <string name="widget_description">Live school timetable countdown &amp; next class info.</string>
+    <string name="focus_widget_description">Active Focus timer, progress and session controls.</string>
+</resources>

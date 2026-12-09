@@ -1,0 +1,280 @@
+package com.viknikux.belltime.data.database
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.viknikux.belltime.data.dao.*
+import com.viknikux.belltime.data.entity.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+
+@Database(
+    entities = [
+        Subject::class,
+        ScheduleItem::class,
+        PeriodConfig::class,
+        ShiftRotation::class,
+        QuickShift::class,
+        Reminder::class,
+        AppSettings::class,
+        CalendarDateOverride::class,
+        FocusSession::class,
+        DailyUsageStat::class,
+        FocusSessionHistory::class
+    ],
+    version = 14,
+    exportSchema = false
+)
+@TypeConverters(Converters::class)
+abstract class BellTimeDatabase : RoomDatabase() {
+    abstract fun subjectDao(): SubjectDao
+    abstract fun scheduleDao(): ScheduleDao
+    abstract fun periodConfigDao(): PeriodConfigDao
+    abstract fun shiftRotationDao(): ShiftRotationDao
+    abstract fun quickShiftDao(): QuickShiftDao
+    abstract fun reminderDao(): ReminderDao
+    abstract fun appSettingsDao(): AppSettingsDao
+    abstract fun calendarDateOverrideDao(): CalendarDateOverrideDao
+    abstract fun focusSessionDao(): FocusSessionDao
+    abstract fun dailyUsageStatDao(): DailyUsageStatDao
+    abstract fun focusSessionHistoryDao(): FocusSessionHistoryDao
+
+    companion object {
+        @Volatile
+        private var INSTANCE: BellTimeDatabase? = null
+        private var currentProfileId: Long = -1L
+
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val columns = mutableSetOf<String>()
+                db.query("PRAGMA table_info(`quick_shifts`)").use { cursor ->
+                    val nameColumn = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) {
+                        if (nameColumn >= 0) columns += cursor.getString(nameColumn)
+                    }
+                }
+
+                if (columns.isEmpty()) {
+                    db.execSQL(
+                        "CREATE TABLE quick_shifts (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, dateIso TEXT NOT NULL, overrideScheduleJson TEXT, quickShiftMinutes INTEGER NOT NULL)"
+                    )
+                    return
+                }
+
+                val idColumn = if ("id" in columns) "id" else "rowid"
+                val dateColumn = if ("dateIso" in columns) "dateIso" else "'1970-01-01'"
+                val overrideColumn = if ("overrideScheduleJson" in columns) "overrideScheduleJson" else "NULL"
+                val offsetColumn = when {
+                    "quickShiftMinutes" in columns -> "quickShiftMinutes"
+                    "durationAdjustmentMinutes" in columns -> "durationAdjustmentMinutes"
+                    else -> "0"
+                }
+
+                db.execSQL("DROP TABLE IF EXISTS quick_shifts_new")
+                db.execSQL(
+                    "CREATE TABLE quick_shifts_new (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, dateIso TEXT NOT NULL, overrideScheduleJson TEXT, quickShiftMinutes INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "INSERT INTO quick_shifts_new (id, dateIso, overrideScheduleJson, quickShiftMinutes) SELECT $idColumn, $dateColumn, $overrideColumn, $offsetColumn FROM quick_shifts"
+                )
+                db.execSQL("DROP TABLE quick_shifts")
+                db.execSQL("ALTER TABLE quick_shifts_new RENAME TO quick_shifts")
+            }
+        }
+
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val columns = mutableSetOf<String>()
+                db.query("PRAGMA table_info(`app_settings`)").use { cursor ->
+                    val nameColumn = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) if (nameColumn >= 0) columns += cursor.getString(nameColumn)
+                }
+                if (columns.isEmpty()) {
+                    db.execSQL("CREATE TABLE IF NOT EXISTS app_settings (id INTEGER NOT NULL PRIMARY KEY, accentColor TEXT NOT NULL, displayMode TEXT NOT NULL, isDndAutoEnabled INTEGER NOT NULL, dndMode TEXT NOT NULL, dndRestoreMode TEXT NOT NULL, opacityWidget REAL NOT NULL, offHoursWidgetMode TEXT NOT NULL)")
+                }
+                val additions = listOf(
+                    "navigationBarMode TEXT NOT NULL DEFAULT 'FLOATING'",
+                    "activeSchoolDays TEXT NOT NULL DEFAULT '1,2,3,4,5'",
+                    "focusMinutes INTEGER NOT NULL DEFAULT 25",
+                    "shortBreakMinutes INTEGER NOT NULL DEFAULT 5",
+                    "longBreakMinutes INTEGER NOT NULL DEFAULT 15",
+                    "focusIntervalsBeforeLongBreak INTEGER NOT NULL DEFAULT 4",
+                    "focusTargetRounds INTEGER NOT NULL DEFAULT 4",
+                    "focusAutoStartBreaks INTEGER NOT NULL DEFAULT 0",
+                    "focusAutoStartWork INTEGER NOT NULL DEFAULT 0",
+                    "focusAlertMethod TEXT NOT NULL DEFAULT 'NOTIFICATION'",
+                    "focusAlertTone TEXT NOT NULL DEFAULT 'DEFAULT'"
+                )
+                val names = listOf("navigationBarMode", "activeSchoolDays", "focusMinutes", "shortBreakMinutes", "longBreakMinutes", "focusIntervalsBeforeLongBreak", "focusTargetRounds", "focusAutoStartBreaks", "focusAutoStartWork", "focusAlertMethod", "focusAlertTone")
+                additions.forEachIndexed { index, definition ->
+                    if (names[index] !in columns) db.execSQL("ALTER TABLE app_settings ADD COLUMN $definition")
+                }
+            }
+        }
+
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS calendar_date_overrides (dateIso TEXT NOT NULL PRIMARY KEY, kind TEXT NOT NULL, note TEXT NOT NULL, updatedAtMillis INTEGER NOT NULL)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS focus_session (id INTEGER NOT NULL PRIMARY KEY, status TEXT NOT NULL, subjectId INTEGER, subjectName TEXT NOT NULL, taskTitle TEXT NOT NULL, reminderId INTEGER, phase TEXT NOT NULL, phaseEndsAtMillis INTEGER NOT NULL, pausedRemainingMillis INTEGER NOT NULL, phaseDurationMillis INTEGER NOT NULL, focusRoundsCompleted INTEGER NOT NULL, targetRounds INTEGER NOT NULL, workMinutes INTEGER NOT NULL, shortBreakMinutes INTEGER NOT NULL, longBreakMinutes INTEGER NOT NULL, intervalsBeforeLongBreak INTEGER NOT NULL, autoStartBreaks INTEGER NOT NULL, autoStartWork INTEGER NOT NULL, alertMethod TEXT NOT NULL, alertTone TEXT NOT NULL)")
+            }
+        }
+
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val columns = mutableSetOf<String>()
+                db.query("PRAGMA table_info(`reminders`)").use { cursor ->
+                    val nameColumn = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) if (nameColumn >= 0) columns += cursor.getString(nameColumn)
+                }
+                if ("focusMinutesLogged" !in columns) {
+                    db.execSQL("ALTER TABLE reminders ADD COLUMN focusMinutesLogged INTEGER NOT NULL DEFAULT 0")
+                }
+            }
+        }
+
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE focus_session ADD COLUMN sessionToken TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE focus_session ADD COLUMN startedAtMillis INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE TABLE IF NOT EXISTS daily_usage_stats (dateIso TEXT NOT NULL PRIMARY KEY, openCount INTEGER NOT NULL)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS focus_session_history (sessionToken TEXT NOT NULL PRIMARY KEY, startedAtMillis INTEGER NOT NULL, endedAtMillis INTEGER NOT NULL, subjectName TEXT NOT NULL, taskTitle TEXT NOT NULL, reminderId INTEGER, focusMinutes INTEGER NOT NULL)")
+            }
+        }
+
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val reminderColumns = mutableSetOf<String>()
+                db.query("PRAGMA table_info(`reminders`)").use { cursor ->
+                    val nameColumn = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) if (nameColumn >= 0) reminderColumns += cursor.getString(nameColumn)
+                }
+                val reminderAdditions = listOf(
+                    "remindBeforeMinutes INTEGER NOT NULL DEFAULT 0",
+                    "customTypeLabel TEXT",
+                    "linkedDayOfWeek INTEGER",
+                    "linkedPeriodIndex INTEGER",
+                    "linkedShiftType INTEGER"
+                )
+                val reminderNames = listOf("remindBeforeMinutes", "customTypeLabel", "linkedDayOfWeek", "linkedPeriodIndex", "linkedShiftType")
+                reminderAdditions.forEachIndexed { index, definition ->
+                    if (reminderNames[index] !in reminderColumns) db.execSQL("ALTER TABLE reminders ADD COLUMN $definition")
+                }
+
+                val settingsColumns = mutableSetOf<String>()
+                db.query("PRAGMA table_info(`app_settings`)").use { cursor ->
+                    val nameColumn = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) if (nameColumn >= 0) settingsColumns += cursor.getString(nameColumn)
+                }
+                if ("reminderNotificationsEnabled" !in settingsColumns) {
+                    db.execSQL("ALTER TABLE app_settings ADD COLUMN reminderNotificationsEnabled INTEGER NOT NULL DEFAULT 1")
+                }
+                if ("defaultReminderLeadMinutes" !in settingsColumns) {
+                    db.execSQL("ALTER TABLE app_settings ADD COLUMN defaultReminderLeadMinutes INTEGER NOT NULL DEFAULT 0")
+                }
+            }
+        }
+
+        private val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val columns = mutableSetOf<String>()
+                db.query("PRAGMA table_info(`app_settings`)").use { cursor ->
+                    val nameColumn = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) if (nameColumn >= 0) columns += cursor.getString(nameColumn)
+                }
+                if ("widgetBackgroundColor" !in columns) {
+                    db.execSQL("ALTER TABLE app_settings ADD COLUMN widgetBackgroundColor TEXT NOT NULL DEFAULT 'SYSTEM'")
+                }
+            }
+        }
+
+        private val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val columns = mutableSetOf<String>()
+                db.query("PRAGMA table_info(`app_settings`)").use { cursor ->
+                    val nameColumn = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) if (nameColumn >= 0) columns += cursor.getString(nameColumn)
+                }
+                if ("onboardingCompleted" !in columns) {
+                    db.execSQL("ALTER TABLE app_settings ADD COLUMN onboardingCompleted INTEGER NOT NULL DEFAULT 0")
+                }
+            }
+        }
+
+        private val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("UPDATE app_settings SET accentColor = 'SYSTEM' WHERE UPPER(accentColor) = '#6750A4'")
+            }
+        }
+
+        private val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN disableAnimations INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        fun getDatabase(context: Context): BellTimeDatabase {
+            return synchronized(this) {
+                // This Room query must run off the main thread. Falling back to profile 1
+                // after a main-thread query failure could silently open the wrong database.
+                val activeId = runBlocking(Dispatchers.IO) {
+                    val dao = BellTimeProfilesDatabase.getDatabase(context)
+                        .scheduleProfileDao()
+                    val profiles = dao.getAllProfilesSync()
+                    val selected = profiles.firstOrNull { it.isSelected }
+                    when {
+                        selected != null -> selected.id
+                        profiles.isNotEmpty() -> profiles.first().id.also(dao::setActiveProfileSync)
+                        else -> dao.insertProfileSync(
+                            ScheduleProfile(name = "Default Profile", isSelected = true)
+                        )
+                    }
+                }
+
+                val current = INSTANCE
+                if (current != null && currentProfileId == activeId) {
+                    return@synchronized current
+                }
+                try {
+                    current?.close()
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+                val instance = openDatabaseForProfile(context, activeId)
+                currentProfileId = activeId
+                INSTANCE = instance
+                instance
+            }
+        }
+
+        /** Opens a profile database without changing the active profile singleton. */
+        fun openDatabaseForProfile(context: Context, profileId: Long): BellTimeDatabase {
+            val dbName = databaseNameForProfile(profileId)
+            return Room.databaseBuilder(
+                context.applicationContext,
+                BellTimeDatabase::class.java,
+                dbName
+            )
+                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+                .build()
+        }
+
+        fun databaseNameForProfile(profileId: Long): String =
+            if (profileId <= 1L) "belltime_database" else "belltime_profile_$profileId.db"
+
+        fun resetInstance() {
+            synchronized(this) {
+                try {
+                    INSTANCE?.close()
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+                INSTANCE = null
+                currentProfileId = -1L
+            }
+        }
+    }
+}
