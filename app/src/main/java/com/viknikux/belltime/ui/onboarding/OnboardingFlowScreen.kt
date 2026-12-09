@@ -21,6 +21,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -94,8 +95,16 @@ fun OnboardingFlowScreen(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                if (selectedStep > 0) {
+                    OutlinedButton(
+                        onClick = { selectedStep-- },
+                        shape = CircleShape,
+                        modifier = Modifier.weight(1f).height(52.dp)
+                    ) { Text("Previous") }
+                }
                 FilledTonalButton(
                     onClick = onSkip,
                     shape = CircleShape,
@@ -104,7 +113,7 @@ fun OnboardingFlowScreen(
                 Button(
                     onClick = { if (selectedStep < 2) selectedStep++ else onFinish() },
                     shape = CircleShape,
-                    modifier = Modifier.weight(1.4f).height(52.dp)
+                    modifier = Modifier.weight(1.2f).height(52.dp)
                 ) {
                     Text(if (selectedStep < 2) "Next" else "Finish Setup", fontWeight = FontWeight.SemiBold)
                 }

@@ -32,13 +32,16 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ElectricBolt
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -101,6 +104,8 @@ fun OnboardingScreen(
     onJsonInputChanged: (String) -> Unit = {},
     onLoadSampleJson: () -> Unit = {},
     onImportJsonSchedule: (() -> Unit) -> Unit = {},
+    onDismissImportDialog: () -> Unit = {},
+    onDismissShiftWarning: () -> Unit = {},
 
     onMasterBellShiftChanged: (Int) -> Unit = {},
     onMasterPeriodNumberChanged: (Int) -> Unit = {},
@@ -274,6 +279,59 @@ fun OnboardingScreen(
                     }
                 } else if (state.selectedTab == 0) {
                     // --- TAB 0: AI JSON IMPORT ---
+                    val missingShiftMessage = remember(state.existingScheduleItems, state.masterPeriodConfigs) {
+                        val s1 = state.existingScheduleItems.any { it.shiftType == 1 || it.shiftType == 0 } || state.masterPeriodConfigs.any { it.shiftType == 1 || it.shiftType == 0 }
+                        val s2 = state.existingScheduleItems.any { it.shiftType == 2 || it.shiftType == 0 } || state.masterPeriodConfigs.any { it.shiftType == 2 || it.shiftType == 0 }
+                        if (state.existingScheduleItems.isNotEmpty() || state.masterPeriodConfigs.isNotEmpty()) {
+                            if (s1 && !s2) "Warning: Shift 2 has no schedule data."
+                            else if (!s1 && s2) "Warning: Shift 1 has no schedule data."
+                            else null
+                        } else {
+                            null
+                        }
+                    }
+
+                    if (missingShiftMessage != null && !state.shiftWarningDismissed) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Info,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                    Text(
+                                        text = missingShiftMessage,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                                IconButton(onClick = onDismissShiftWarning) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Dismiss warning",
+                                        tint = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     Card(
                         shape = RoundedCornerShape(24.dp),
                         colors = CardDefaults.cardColors(
@@ -377,27 +435,12 @@ fun OnboardingScreen(
                             OutlinedTextField(
                                 value = state.jsonInput,
                                 onValueChange = onJsonInputChanged,
-                                placeholder = { Text("Paste JSON generated by ChatGPT or Gemini here...") },
+                                placeholder = { Text("Paste JSON generated by ChatGPT or Gemini here (auto-parses on paste)...") },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(180.dp),
                                 shape = RoundedCornerShape(16.dp)
                             )
-
-                            Button(
-                                onClick = {
-                                    onImportJsonSchedule {
-                                        Toast.makeText(context, "Schedule imported successfully!", Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                                enabled = state.jsonInput.isNotBlank(),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                            ) {
-                                Text("Parse & Save Timetable", fontWeight = FontWeight.Bold)
-                            }
 
                             if (state.statusMessage.isNotBlank()) {
                                 Text(
@@ -860,6 +903,35 @@ fun OnboardingScreen(
                 }
             }
         }
+    }
+
+    state.importDialogState?.let { dialogState ->
+        AlertDialog(
+            onDismissRequest = onDismissImportDialog,
+            title = {
+                Text(
+                    text = when (dialogState) {
+                        is ImportDialogState.Success -> "Timetable Imported Successfully!"
+                        is ImportDialogState.Error -> "Timetable Parsing Error"
+                    },
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = when (dialogState) {
+                        is ImportDialogState.Success -> "Successfully auto-imported ${dialogState.subjectsCount} subjects and ${dialogState.itemsCount} class periods!"
+                        is ImportDialogState.Error -> dialogState.message
+                    }
+                )
+            },
+            confirmButton = {
+                Button(onClick = onDismissImportDialog) {
+                    Text("OK")
+                }
+            },
+            shape = RoundedCornerShape(20.dp)
+        )
     }
 
     pendingBackupUri?.let { uri ->

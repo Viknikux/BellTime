@@ -22,6 +22,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+sealed class ImportDialogState {
+    data class Success(val subjectsCount: Int, val itemsCount: Int) : ImportDialogState()
+    data class Error(val message: String) : ImportDialogState()
+}
+
 data class OnboardingUiState(
     val selectedTab: Int = 0, // 0 = AI Import, 1 = Manual Builder
     val jsonInput: String = "",
@@ -29,6 +34,9 @@ data class OnboardingUiState(
     val isLoading: Boolean = false,
     val existingSubjects: List<Subject> = emptyList(),
     val existingScheduleItems: List<ResolvedScheduleItemWithSubject> = emptyList(),
+    val masterPeriodConfigs: List<PeriodConfig> = emptyList(),
+    val importDialogState: ImportDialogState? = null,
+    val shiftWarningDismissed: Boolean = false,
 
     // Manual subject entry state
     val newSubjectName: String = "",
@@ -39,7 +47,6 @@ data class OnboardingUiState(
 
     // Master Bell Schedule editor state
     val masterBellShift: Int = 1, // 1 = Shift 1, 2 = Shift 2
-    val masterPeriodConfigs: List<PeriodConfig> = emptyList(),
     val newMasterPeriodNumber: Int = 1,
     val newMasterStartTimeStr: String = "08:00 AM",
     val newMasterEndTimeStr: String = "08:45 AM",
@@ -63,6 +70,8 @@ class OnboardingViewModel(
     private val _jsonInput = MutableStateFlow("")
     private val _statusMessage = MutableStateFlow("")
     private val _isLoading = MutableStateFlow(false)
+    private val _importDialogState = MutableStateFlow<ImportDialogState?>(null)
+    private val _shiftWarningDismissed = MutableStateFlow(false)
 
     // Form states for manual entry
     private val _newSubjectName = MutableStateFlow("")
@@ -89,8 +98,11 @@ class OnboardingViewModel(
         },
         combine(_masterBellShift, _newMasterPeriodNumber, _newMasterStartTimeStr, _newMasterEndTimeStr, periodConfigRepository.allPeriodConfigs) { shift, num, start, end, configs ->
             MasterFormState(shift, num, start, end, configs)
+        },
+        combine(_importDialogState, _shiftWarningDismissed) { dialogState, dismissed ->
+            DialogsState(dialogState, dismissed)
         }
-    ) { p1, masterState ->
+    ) { p1, masterState, dialogsState ->
         val subjects = p1.subjects
         val defaultSubId = if (_newSlotSubjectId.value == 0L && subjects.isNotEmpty()) subjects.first().id else _newSlotSubjectId.value
         OnboardingUiState(
@@ -104,6 +116,8 @@ class OnboardingViewModel(
             newMasterPeriodNumber = masterState.num,
             newMasterStartTimeStr = masterState.start,
             newMasterEndTimeStr = masterState.end,
+            importDialogState = dialogsState.dialogState,
+            shiftWarningDismissed = dialogsState.dismissed,
             newSubjectName = _newSubjectName.value,
             newSubjectColorHex = _newSubjectColorHex.value,
             newSubjectClassroom = _newSubjectClassroom.value,
@@ -135,8 +149,66 @@ class OnboardingViewModel(
         _selectedTab.value = tabIndex
     }
 
+    fun dismissImportDialog() {
+        _importDialogState.value = null
+    }
+
+    fun dismissShiftWarning() {
+        _shiftWarningDismissed.value = true
+    }
+
     fun setJsonInput(input: String) {
         _jsonInput.value = input
+        if (input.isNotBlank() && (input.trim().startsWith("{") || input.contains("subjects"))) {
+            tryAutoParse(input)
+        }
+    }
+
+    private fun tryAutoParse(json: String) {
+        viewModelScope.launch {
+            _isLoading.value = true
+            try {
+                val result = AiScheduleParser.parseScheduleJson(json)
+                if (result.subjects.isNotEmpty() && result.scheduleItems.isNotEmpty()) {
+                    scheduleRepository.clearAllScheduleItems()
+                    periodConfigRepository.clearAllPeriodConfigs()
+
+                    val insertedSubjectIds = subjectRepository.insertSubjects(
+                        result.subjects.map { it.copy(id = 0) }
+                    )
+                    val subjectIdMap = result.subjects.mapIndexed { idx, sub ->
+                        sub.name.lowercase() to insertedSubjectIds.getOrElse(idx) { 1L }
+                    }.toMap()
+
+                    if (result.periodConfigs.isNotEmpty()) {
+                        periodConfigRepository.insertPeriodConfigs(result.periodConfigs.map { it.copy(id = 0) })
+                    }
+
+                    val itemsToInsert = result.scheduleItems.map { item ->
+                        val matchingSub = result.subjects.firstOrNull { it.id == item.subjectId }
+                        val mappedId = matchingSub?.name?.lowercase()?.let { subjectIdMap[it] }
+                            ?: insertedSubjectIds.firstOrNull() ?: 1L
+                        item.copy(id = 0, subjectId = mappedId)
+                    }
+
+                    scheduleRepository.insertScheduleItems(itemsToInsert)
+                    refreshWidgets()
+                    _importDialogState.value = ImportDialogState.Success(result.subjects.size, result.scheduleItems.size)
+                    _statusMessage.value = "Successfully imported ${result.subjects.size} subjects and ${result.scheduleItems.size} class periods!"
+                    _isLoading.value = false
+                } else if (json.trim().endsWith("}") && json.length > 50) {
+                    _importDialogState.value = ImportDialogState.Error("Failed to parse subjects or schedule items from JSON. Please check the structure.")
+                    _isLoading.value = false
+                } else {
+                    _isLoading.value = false
+                }
+            } catch (e: Exception) {
+                if (json.trim().endsWith("}") && json.length > 50) {
+                    _importDialogState.value = ImportDialogState.Error("Parsing error: ${e.localizedMessage ?: "Invalid JSON format"}")
+                }
+                _isLoading.value = false
+            }
+        }
     }
 
     fun loadSampleJson() {
@@ -190,56 +262,12 @@ class OnboardingViewModel(
               ]
             }
         """.trimIndent()
-        _jsonInput.value = sampleJson
+        setJsonInput(sampleJson)
     }
 
     fun importJsonSchedule(onSuccess: () -> Unit) {
-        val json = _jsonInput.value
-        if (json.isBlank()) {
-            _statusMessage.value = "Please paste JSON output first!"
-            return
-        }
-
-        viewModelScope.launch {
-            _isLoading.value = true
-            try {
-                val result = AiScheduleParser.parseScheduleJson(json)
-                if (result.subjects.isNotEmpty() && result.scheduleItems.isNotEmpty()) {
-                    scheduleRepository.clearAllScheduleItems()
-                    periodConfigRepository.clearAllPeriodConfigs()
-
-                    val insertedSubjectIds = subjectRepository.insertSubjects(
-                        result.subjects.map { it.copy(id = 0) }
-                    )
-                    val subjectIdMap = result.subjects.mapIndexed { idx, sub ->
-                        sub.name.lowercase() to insertedSubjectIds.getOrElse(idx) { 1L }
-                    }.toMap()
-
-                    if (result.periodConfigs.isNotEmpty()) {
-                        periodConfigRepository.insertPeriodConfigs(result.periodConfigs.map { it.copy(id = 0) })
-                    }
-
-                    val itemsToInsert = result.scheduleItems.mapIndexed { idx, item ->
-                        val matchingSub = result.subjects.firstOrNull { it.id == item.subjectId }
-                        val mappedId = matchingSub?.name?.lowercase()?.let { subjectIdMap[it] }
-                            ?: insertedSubjectIds.firstOrNull() ?: 1L
-                        item.copy(id = 0, subjectId = mappedId)
-                    }
-
-                    scheduleRepository.insertScheduleItems(itemsToInsert)
-                    refreshWidgets()
-                    _statusMessage.value = "Successfully imported ${result.subjects.size} subjects and ${result.scheduleItems.size} class periods!"
-                    _isLoading.value = false
-                    onSuccess()
-                } else {
-                    _statusMessage.value = "Failed to parse subjects or schedule items. Check JSON structure."
-                    _isLoading.value = false
-                }
-            } catch (e: Exception) {
-                _statusMessage.value = "Import error: ${e.localizedMessage}"
-                _isLoading.value = false
-            }
-        }
+        tryAutoParse(_jsonInput.value)
+        onSuccess()
     }
 
     // Manual subject functions
@@ -385,6 +413,11 @@ class OnboardingViewModel(
         val start: String,
         val end: String,
         val configs: List<PeriodConfig>
+    )
+
+    private data class DialogsState(
+        val dialogState: ImportDialogState?,
+        val dismissed: Boolean
     )
 
     companion object {

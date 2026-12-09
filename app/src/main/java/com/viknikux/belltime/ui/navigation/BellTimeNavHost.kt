@@ -361,6 +361,8 @@ fun BellTimeNavHost(
                                     onJsonInputChanged = onboardingViewModel::setJsonInput,
                                     onLoadSampleJson = onboardingViewModel::loadSampleJson,
                                     onImportJsonSchedule = onboardingViewModel::importJsonSchedule,
+                                    onDismissImportDialog = onboardingViewModel::dismissImportDialog,
+                                    onDismissShiftWarning = onboardingViewModel::dismissShiftWarning,
                                     onMasterBellShiftChanged = onboardingViewModel::setMasterBellShift,
                                     onMasterPeriodNumberChanged = onboardingViewModel::updateNewMasterPeriodNumber,
                                     onMasterStartTimeChanged = onboardingViewModel::updateNewMasterStartTime,
