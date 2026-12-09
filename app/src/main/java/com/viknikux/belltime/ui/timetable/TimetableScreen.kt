@@ -320,10 +320,39 @@ fun TimetableScreen(
                             val subName = itemWithSub.subject?.name ?: "Subject #${item.subjectId}"
                             val subColor = parseHexColor(itemWithSub.subject?.colorHex ?: "#3F51B5")
 
+                            val hasReminder = itemWithSub.hasReminderDueToday
+                            val isToday = state.selectedDayOfWeek == TimeUtils.getBellTimeDayOfWeek()
+                            val currentSeconds = TimeUtils.getCurrentSecondsFromMidnight()
+                            val isCurrentClass = isToday && (currentSeconds in (itemWithSub.startTimeMinutes * 60)..(itemWithSub.endTimeMinutes * 60))
+
+                            val orangeGlowColor = Color(0xFFFF9800)
+
+                            val containerColor = when {
+                                isCurrentClass -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                                hasReminder -> orangeGlowColor.copy(alpha = 0.12f)
+                                else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                            }
+
+                            val borderModifier = when {
+                                hasReminder -> Modifier.border(
+                                    width = 2.dp,
+                                    color = orangeGlowColor,
+                                    shape = RoundedCornerShape(18.dp)
+                                )
+                                isCurrentClass -> Modifier.border(
+                                    width = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    shape = RoundedCornerShape(18.dp)
+                                )
+                                else -> Modifier
+                            }
+
                             Card(
                                 shape = RoundedCornerShape(18.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                                modifier = Modifier.fillMaxWidth()
+                                colors = CardDefaults.cardColors(containerColor = containerColor),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(borderModifier)
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -613,12 +642,13 @@ fun TimetableScreen(
                                         val item = itemWithSub.scheduleItem
                                         val subName = itemWithSub.subject?.name ?: "Subject #${item.subjectId}"
                                         val subColor = parseHexColor(itemWithSub.subject?.colorHex ?: "#3F51B5")
+                                        val hasReminder = itemWithSub.hasReminderDueToday
 
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(subColor))
+                                            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(if (hasReminder) Color(0xFFFF9800) else subColor))
                                             Text(
                                                 text = "P${item.periodIndex}: $subName",
                                                 style = MaterialTheme.typography.bodyMedium,

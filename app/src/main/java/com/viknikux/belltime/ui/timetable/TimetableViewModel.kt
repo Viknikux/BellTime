@@ -198,7 +198,20 @@ class TimetableViewModel(
             normallyResolvedItems
         }
 
-        val filteredItems = resolvedItems.filter { resolved ->
+        val todayRemindersList = reminders.filter { reminder ->
+            !reminder.isCompleted && TimeUtils.getTodayIsoDate(reminder.dueDateMillis) == todayIso
+        }
+
+        val resolvedItemsWithReminders = resolvedItems.map { item ->
+            val hasReminder = todayRemindersList.any { reminder ->
+                (reminder.subjectId != null && reminder.subjectId == item.subjectId) ||
+                (reminder.linkedDayOfWeek == item.dayOfWeek && reminder.linkedPeriodIndex == item.periodIndex) ||
+                (reminder.subjectId == null && item.subject != null && reminder.title.contains(item.subject.name, ignoreCase = true))
+            }
+            item.copy(hasReminderDueToday = hasReminder)
+        }
+
+        val filteredItems = resolvedItemsWithReminders.filter { resolved ->
             val item = resolved.scheduleItem
             val matchesDay = item.dayOfWeek == state.selectedDayOfWeek
             val matchesShift = when (state.selectedShiftFilter) {
@@ -220,7 +233,7 @@ class TimetableViewModel(
 
         state.copy(
             allSubjects = subjects,
-            allScheduleItems = resolvedItems,
+            allScheduleItems = resolvedItemsWithReminders,
             filteredDayScheduleItems = filteredItems,
             selectedDateReminders = selectedReminders,
             selectedDateOverride = dateOverrides.firstOrNull { it.dateIso == state.selectedCalendarDateIso },

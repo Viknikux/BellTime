@@ -163,12 +163,30 @@ class DashboardViewModel(
                 isBeforeSchool = false
             )
 
+            val pendingTodayReminders = reminders.filter { reminder ->
+                !reminder.isCompleted && TimeUtils.getTodayIsoDate(reminder.dueDateMillis) == todayIso
+            }
+
+            fun ResolvedScheduleItemWithSubject.withReminderCheck(): ResolvedScheduleItemWithSubject {
+                val hasReminder = pendingTodayReminders.any { reminder ->
+                    (reminder.subjectId != null && reminder.subjectId == this.subjectId) ||
+                    (reminder.linkedDayOfWeek == this.dayOfWeek && reminder.linkedPeriodIndex == this.periodIndex) ||
+                    (reminder.subjectId == null && this.subject != null && reminder.title.contains(this.subject.name, ignoreCase = true))
+                }
+                return this.copy(hasReminderDueToday = hasReminder)
+            }
+
             val remainingToday = adjustedItems.filter { it.endTimeMinutes * 60 > currentSeconds }
+                .map { it.withReminderCheck() }
+
+            val todaysScheduleResolved = if (nonSchoolStatus == null) {
+                adjustedItems.sortedBy { it.periodIndex }.map { it.withReminderCheck() }
+            } else emptyList()
 
             DashboardUiState(
                 periodState = periodState,
                 activeShift = activeShift,
-                todaysSchedule = if (nonSchoolStatus == null) adjustedItems.sortedBy { it.periodIndex } else emptyList(),
+                todaysSchedule = todaysScheduleResolved,
                 remainingScheduleToday = remainingToday.sortedBy { it.periodIndex },
                 todaysReminders = reminders,
                 quickShiftActive = quickShiftForToday,

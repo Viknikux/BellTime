@@ -246,69 +246,6 @@ fun DashboardScreen(
             }
             }
 
-            // Reminders Section Header
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (state.nonSchoolDayStatus != null) "Reminders across all subjects" else "Pending Reminders",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "${state.todaysReminders.count { !it.isCompleted }} items",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            if (state.todaysReminders.isEmpty()) {
-                item {
-                    Card(
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(24.dp)
-                            )
-                            Text(
-                                text = "All set! No upcoming homework or exams.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            } else {
-                items(state.todaysReminders) { reminder ->
-                    ReminderRow(
-                        reminder = reminder,
-                        onToggleCompletion = { onToggleReminderCompletion(reminder) },
-                        onStartFocus = { onStartReminderFocus(reminder) }
-                    )
-                }
-            }
-
             item {
                 Spacer(modifier = Modifier.height(32.dp))
             }
@@ -1101,10 +1038,27 @@ fun ScheduleItemRow(
     val subject = itemWithSubject.subject
     val color = parseHexColor(subject?.colorHex ?: "#3F51B5")
 
-    val containerColor = if (isCurrentClass) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerLow
+    val hasReminder = itemWithSubject.hasReminderDueToday
+    val orangeGlowColor = Color(0xFFFF9800)
+
+    val containerColor = when {
+        isCurrentClass -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+        hasReminder -> orangeGlowColor.copy(alpha = 0.12f)
+        else -> MaterialTheme.colorScheme.surfaceContainerLow
+    }
+
+    val borderModifier = when {
+        hasReminder -> Modifier.border(
+            width = 2.dp,
+            color = orangeGlowColor,
+            shape = RoundedCornerShape(18.dp)
+        )
+        isCurrentClass -> Modifier.border(
+            width = 2.dp,
+            color = MaterialTheme.colorScheme.primary,
+            shape = RoundedCornerShape(18.dp)
+        )
+        else -> Modifier
     }
 
     Card(
@@ -1112,15 +1066,7 @@ fun ScheduleItemRow(
         colors = CardDefaults.cardColors(containerColor = containerColor),
         modifier = Modifier
             .fillMaxWidth()
-            .then(
-                if (isCurrentClass) {
-                    Modifier.border(
-                        width = 2.dp,
-                        color = MaterialTheme.colorScheme.primary,
-                        shape = RoundedCornerShape(18.dp)
-                    )
-                } else Modifier
-            )
+            .then(borderModifier)
     ) {
         Row(
             modifier = Modifier

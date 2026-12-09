@@ -9,7 +9,8 @@ data class ResolvedScheduleItemWithSubject(
     val scheduleItem: ScheduleItem,
     val subject: Subject?,
     val startTimeMinutes: Int,
-    val endTimeMinutes: Int
+    val endTimeMinutes: Int,
+    val hasReminderDueToday: Boolean = false
 ) {
     val id: Long get() = scheduleItem.id
     val dayOfWeek: Int get() = scheduleItem.dayOfWeek
