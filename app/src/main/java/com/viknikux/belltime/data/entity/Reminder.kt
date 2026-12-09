@@ -31,5 +31,6 @@ data class Reminder(
     val customTypeLabel: String? = null,
     val linkedDayOfWeek: Int? = null,
     val linkedPeriodIndex: Int? = null,
-    val linkedShiftType: Int? = null
+    val linkedShiftType: Int? = null,
+    @ColumnInfo(defaultValue = "") val note: String = ""
 )

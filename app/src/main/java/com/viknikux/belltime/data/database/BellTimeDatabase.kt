@@ -26,7 +26,7 @@ import kotlinx.coroutines.runBlocking
         DailyUsageStat::class,
         FocusSessionHistory::class
     ],
-    version = 14,
+    version = 15,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -216,6 +216,19 @@ abstract class BellTimeDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val reminderColumns = mutableSetOf<String>()
+                db.query("PRAGMA table_info(`reminders`)").use { cursor ->
+                    val nameColumn = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) if (nameColumn >= 0) reminderColumns += cursor.getString(nameColumn)
+                }
+                if ("note" !in reminderColumns) {
+                    db.execSQL("ALTER TABLE reminders ADD COLUMN note TEXT NOT NULL DEFAULT ''")
+                }
+            }
+        }
+
         fun getDatabase(context: Context): BellTimeDatabase {
             return synchronized(this) {
                 // This Room query must run off the main thread. Falling back to profile 1
@@ -258,7 +271,7 @@ abstract class BellTimeDatabase : RoomDatabase() {
                 BellTimeDatabase::class.java,
                 dbName
             )
-                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
                 .build()
         }
 

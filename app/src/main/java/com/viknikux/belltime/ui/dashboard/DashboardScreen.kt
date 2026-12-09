@@ -29,8 +29,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.Assignment
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Assignment
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Class
@@ -163,6 +163,25 @@ fun DashboardScreen(
                 }
             }
 
+            if (state.todaysReminders.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "Reminders for today:",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+                items(state.todaysReminders) { reminderItem ->
+                    DashboardReminderCard(
+                        reminderItem = reminderItem,
+                        onToggleCompletion = { onToggleReminderCompletion(reminderItem.reminder) },
+                        onStartFocus = { onStartReminderFocus(reminderItem.reminder) }
+                    )
+                }
+            }
+
             if (state.nonSchoolDayStatus == null) {
                 // Middle Section: Quick Shift Trigger & Active Override Chip
                 item {
@@ -188,6 +207,25 @@ fun DashboardScreen(
                             bannerPrefs.edit().putBoolean("quickshift_banner_dismissed", true).apply()
                             quickShiftBannerDismissed = true
                         }
+                    )
+                }
+            }
+
+            if (state.todaysReminders.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "Reminders for today:",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+                items(state.todaysReminders) { reminderItem ->
+                    DashboardReminderCard(
+                        reminderItem = reminderItem,
+                        onToggleCompletion = { onToggleReminderCompletion(reminderItem.reminder) },
+                        onStartFocus = { onStartReminderFocus(reminderItem.reminder) }
                     )
                 }
             }
@@ -1134,25 +1172,32 @@ fun ScheduleItemRow(
 }
 
 @Composable
-fun ReminderRow(
-    reminder: Reminder,
+fun DashboardReminderCard(
+    reminderItem: DashboardReminderItem,
     onToggleCompletion: () -> Unit,
     onStartFocus: () -> Unit = {}
 ) {
+    val reminder = reminderItem.reminder
     val categoryColor = when (reminder.type) {
         ReminderType.HOMEWORK -> Color(0xFFFF9800)
         ReminderType.EXAM, ReminderType.TEST -> MaterialTheme.colorScheme.error
         ReminderType.OTHER, ReminderType.UNCATEGORIZED, ReminderType.CUSTOM -> MaterialTheme.colorScheme.primary
     }
 
+    val categoryText = when (reminder.type) {
+        ReminderType.HOMEWORK -> "HOMEWORK"
+        ReminderType.EXAM, ReminderType.TEST -> "EXAM"
+        else -> "OTHER"
+    }
+
     val categoryIcon = when (reminder.type) {
-        ReminderType.HOMEWORK -> Icons.Rounded.Assignment
+        ReminderType.HOMEWORK -> Icons.AutoMirrored.Rounded.Assignment
         ReminderType.EXAM, ReminderType.TEST -> Icons.Rounded.Quiz
-        ReminderType.OTHER, ReminderType.UNCATEGORIZED, ReminderType.CUSTOM -> Icons.Rounded.Bookmark
+        else -> Icons.Rounded.Bookmark
     }
 
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
@@ -1163,7 +1208,7 @@ fun ReminderRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -1175,35 +1220,70 @@ fun ReminderRow(
                 )
             )
 
-            // Category tag badge
-            Surface(
-                shape = CircleShape,
-                color = categoryColor.copy(alpha = 0.15f),
-                modifier = Modifier.size(32.dp)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = categoryIcon,
-                        contentDescription = null,
-                        tint = categoryColor,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    reminderItem.classPeriodNumber?.let { periodNum ->
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Text(
+                                text = "$periodNum.",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
 
-            Column(modifier = Modifier.weight(1f)) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = categoryColor.copy(alpha = 0.15f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = categoryIcon,
+                                contentDescription = null,
+                                tint = categoryColor,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = categoryText,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = categoryColor,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
                 Text(
                     text = reminder.title,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Text(
-                    text = reminder.type.name,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = categoryColor,
-                    fontWeight = FontWeight.Bold
-                )
+
+                if (reminder.note.isNotBlank()) {
+                    Text(
+                        text = reminder.note,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2
+                    )
+                }
+
                 if (reminder.focusMinutesLogged > 0) {
                     Text(
                         text = "${reminder.focusMinutesLogged} focus minutes",
@@ -1252,8 +1332,14 @@ fun DashboardScreenInClassPreview() {
                 activeShift = 1,
                 todaysSchedule = listOf(sampleResolved),
                 todaysReminders = listOf(
-                    Reminder(id = 1, title = "Math Homework Page 42", type = ReminderType.HOMEWORK, dueDateMillis = System.currentTimeMillis()),
-                    Reminder(id = 2, title = "Physics Midterm Exam", type = ReminderType.EXAM, dueDateMillis = System.currentTimeMillis())
+                    DashboardReminderItem(
+                        Reminder(id = 1, title = "Math Homework Page 42", type = ReminderType.HOMEWORK, dueDateMillis = System.currentTimeMillis(), note = "Solve exercises 1 to 10"),
+                        classPeriodNumber = 1
+                    ),
+                    DashboardReminderItem(
+                        Reminder(id = 2, title = "Physics Midterm Exam", type = ReminderType.EXAM, dueDateMillis = System.currentTimeMillis(), note = "Chapters 1-4 review"),
+                        classPeriodNumber = 3
+                    )
                 )
             ),
             onNavigateToQuickShift = {},

@@ -41,12 +41,17 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+data class DashboardReminderItem(
+    val reminder: Reminder,
+    val classPeriodNumber: Int?
+)
+
 data class DashboardUiState(
     val periodState: PeriodState = PeriodState.NoScheduleConfigured,
     val activeShift: Int = 1,
     val todaysSchedule: List<ResolvedScheduleItemWithSubject> = emptyList(),
     val remainingScheduleToday: List<ResolvedScheduleItemWithSubject> = emptyList(),
-    val todaysReminders: List<Reminder> = emptyList(),
+    val todaysReminders: List<DashboardReminderItem> = emptyList(),
     val quickShiftActive: QuickShift? = null,
     val isLoading: Boolean = false,
     val todayIsoDate: String = "",
@@ -163,9 +168,19 @@ class DashboardViewModel(
                 isBeforeSchool = false
             )
 
-            val pendingTodayReminders = reminders.filter { reminder ->
-                !reminder.isCompleted && TimeUtils.getTodayIsoDate(reminder.dueDateMillis) == todayIso
+            val todayReminders = reminders.filter { reminder ->
+                TimeUtils.getTodayIsoDate(reminder.dueDateMillis) == todayIso
             }
+
+            val todaysRemindersWithPeriod = todayReminders.map { reminder ->
+                val periodNum = reminder.linkedPeriodIndex ?: adjustedItems.firstOrNull { item ->
+                    (reminder.subjectId != null && reminder.subjectId == item.subjectId) ||
+                    (reminder.subjectId == null && item.subject != null && reminder.title.contains(item.subject.name, ignoreCase = true))
+                }?.periodIndex
+                DashboardReminderItem(reminder = reminder, classPeriodNumber = periodNum)
+            }.sortedWith(compareBy({ it.reminder.isCompleted }, { it.reminder.dueDateMillis }))
+
+            val pendingTodayReminders = todayReminders.filter { !it.isCompleted }
 
             fun ResolvedScheduleItemWithSubject.withReminderCheck(): ResolvedScheduleItemWithSubject {
                 val hasReminder = pendingTodayReminders.any { reminder ->
@@ -188,7 +203,7 @@ class DashboardViewModel(
                 activeShift = activeShift,
                 todaysSchedule = todaysScheduleResolved,
                 remainingScheduleToday = remainingToday.sortedBy { it.periodIndex },
-                todaysReminders = reminders,
+                todaysReminders = todaysRemindersWithPeriod,
                 quickShiftActive = quickShiftForToday,
                 isLoading = false,
                 todayIsoDate = todayIso,
