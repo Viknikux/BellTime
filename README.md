@@ -22,7 +22,7 @@ BellTime is a school timetable companion built for the "under the desk" glance: 
 - **Shift Rotation Engine** — automated 2-week / custom shift rotation across the school year with an 8-week preview
 
 ### 👀 Live Glance Surfaces
-- **Persistent notification** (foreground service): status-bar countdown for the current and upcoming class, with off-hours dismissal and Samsung NowBar integration
+- **Persistent notification** (foreground service): status-bar countdown for the current and upcoming class, with off-hours dismissal.
 - **Home-screen widget** (Glance): live countdown, upcoming class, translucent **opacity slider**, and off-hours toggle
 
 ### 🍅 Focus Timer
