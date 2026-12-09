@@ -211,25 +211,6 @@ fun DashboardScreen(
                 }
             }
 
-            if (state.todaysReminders.isNotEmpty()) {
-                item {
-                    Text(
-                        text = "Reminders for today:",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
-                }
-                items(state.todaysReminders) { reminderItem ->
-                    DashboardReminderCard(
-                        reminderItem = reminderItem,
-                        onToggleCompletion = { onToggleReminderCompletion(reminderItem.reminder) },
-                        onStartFocus = { onStartReminderFocus(reminderItem.reminder) }
-                    )
-                }
-            }
-
             if (state.nonSchoolDayStatus == null) {
             // Bottom Section Header: Remaining Classes
             item {

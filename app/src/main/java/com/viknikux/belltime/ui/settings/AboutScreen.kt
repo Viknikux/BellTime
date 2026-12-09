@@ -6,6 +6,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,8 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -24,10 +23,8 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -36,18 +33,15 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,8 +50,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -72,29 +64,12 @@ fun AboutScreen(
     onOpenDeveloperMode: () -> Unit = {}
 ) {
     var creatorTaps by remember { mutableIntStateOf(0) }
-    var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var showParentalGate by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val developerClockState by DeveloperClock.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(developerClockState.developerModeUnlocked) {
         if (!developerClockState.developerModeUnlocked) creatorTaps = 0
-    }
-
-    if (showParentalGate) {
-        ParentalGateDialog(
-            onDismiss = {
-                showParentalGate = false
-                pendingAction = null
-            },
-            onSuccess = {
-                val action = pendingAction
-                showParentalGate = false
-                pendingAction = null
-                action?.invoke()
-            }
-        )
     }
 
     Scaffold(
@@ -117,36 +92,45 @@ fun AboutScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent
+                    containerColor = MaterialTheme.colorScheme.surface
                 )
             )
-        }
-    ) { padding ->
+        },
+        containerColor = MaterialTheme.colorScheme.surface
+    ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
+                .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 100.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
             // Header & Subtitle Block
-            Icon(
-                imageVector = Icons.Rounded.Info,
-                contentDescription = null,
-                modifier = Modifier.size(64.dp),
-                tint = MaterialTheme.colorScheme.primary
-            )
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(80.dp)
+                ) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            modifier = Modifier.size(40.dp),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
                 Text(
                     text = "BellTime",
                     style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Surface(
                     shape = RoundedCornerShape(8.dp),
@@ -174,70 +158,60 @@ fun AboutScreen(
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier
+                    .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .clickable {
-                        val nextTapCount = creatorTaps + 1
-                        if (nextTapCount >= 10) {
-                            creatorTaps = 0
-                            if (!developerClockState.developerModeUnlocked) {
-                                DeveloperClock.enableDeveloperMode()
-                                Toast.makeText(context, "Developer mode unlocked", Toast.LENGTH_SHORT).show()
-                                onOpenDeveloperMode()
-                            }
+                        if (developerClockState.developerModeUnlocked) {
+                            Toast.makeText(context, "Developer mode already active", Toast.LENGTH_SHORT).show()
+                            onOpenDeveloperMode()
                         } else {
-                            creatorTaps = nextTapCount
+                            creatorTaps++
+                            val remaining = 5 - creatorTaps
+                            if (remaining <= 0) {
+                                DeveloperClock.enableDeveloperMode()
+                                Toast.makeText(context, "Developer mode unlocked!", Toast.LENGTH_SHORT).show()
+                                onOpenDeveloperMode()
+                            } else if (remaining <= 3) {
+                                Toast.makeText(context, "$remaining more taps to unlock developer mode", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     }
             ) {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    Text(
-                        text = "Creator:",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = if ((creatorTaps >= 5) || developerClockState.developerModeUnlocked) "Viksa" else "VikNikUX",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-
-            // Sections below Creator block
-
-            // 1. About Card
-            OutlinedCard(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.size(40.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Favorite,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Favorite,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = "Created with care by",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "About BellTime",
+                            text = if ((creatorTaps >= 5) || developerClockState.developerModeUnlocked) "Viksa" else "VikNikUX",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
-                    Text(
-                        text = "Created with God, love, and electricity. Free, open-source, and ad-free — made by a Macedonian student in his free time.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
 
@@ -268,8 +242,7 @@ fun AboutScreen(
                                 )
                             },
                             modifier = Modifier.clickable {
-                                pendingAction = { launchPlayStore(context) }
-                                showParentalGate = true
+                                launchPlayStore(context)
                             },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent)
                         )
@@ -285,8 +258,7 @@ fun AboutScreen(
                                 )
                             },
                             modifier = Modifier.clickable {
-                                pendingAction = { launchUrl(context, "https://github.com/Viknikux/BellTime") }
-                                showParentalGate = true
+                                launchUrl(context, "https://github.com/Viknikux/BellTime")
                             },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent)
                         )
@@ -302,8 +274,7 @@ fun AboutScreen(
                                 )
                             },
                             modifier = Modifier.clickable {
-                                pendingAction = { launchEmail(context, "viknikux@gmail.com") }
-                                showParentalGate = true
+                                launchEmail(context, "viknikux@gmail.com")
                             },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent)
                         )
@@ -338,8 +309,7 @@ fun AboutScreen(
                                 )
                             },
                             modifier = Modifier.clickable {
-                                pendingAction = { launchUrl(context, "https://github.com/Viknikux/BellTime/blob/main/belltime_privacy_policy.md") }
-                                showParentalGate = true
+                                launchUrl(context, "https://github.com/Viknikux/BellTime/blob/main/belltime_privacy_policy.md")
                             },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent)
                         )
@@ -355,8 +325,7 @@ fun AboutScreen(
                                 )
                             },
                             modifier = Modifier.clickable {
-                                pendingAction = { launchUrl(context, "https://www.gnu.org/licenses/gpl-3.0.html") }
-                                showParentalGate = true
+                                launchUrl(context, "https://www.gnu.org/licenses/gpl-3.0.html")
                             },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent)
                         )
@@ -379,101 +348,6 @@ fun AboutScreen(
             }
         }
     }
-}
-
-@Composable
-fun ParentalGateDialog(
-    onDismiss: () -> Unit,
-    onSuccess: () -> Unit
-) {
-    val num1 = remember { (6..15).random() }
-    val num2 = remember { (5..14).random() }
-    val expectedAnswer = remember { num1 + num2 }
-
-    var inputAnswer by remember { mutableStateOf("") }
-    var isError by remember { mutableStateOf(false) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = {
-            Icon(
-                imageVector = Icons.Rounded.Lock,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
-            )
-        },
-        title = {
-            Text(
-                text = "Parental Gate",
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.titleMedium
-            )
-        },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = "Please solve the math question to continue to external content:",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = "What is $num1 + $num2 = ?",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.fillMaxWidth(),
-                    textAlign = TextAlign.Center
-                )
-                OutlinedTextField(
-                    value = inputAnswer,
-                    onValueChange = {
-                        inputAnswer = it
-                        if (isError) isError = false
-                    },
-                    label = { Text("Answer") },
-                    singleLine = true,
-                    isError = isError,
-                    supportingText = if (isError) {
-                        { Text("Incorrect answer. Please try again.") }
-                    } else null,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Number,
-                        imeAction = ImeAction.Done
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onDone = {
-                            if (inputAnswer.trim().toIntOrNull() == expectedAnswer) {
-                                onSuccess()
-                            } else {
-                                isError = true
-                            }
-                        }
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    if (inputAnswer.trim().toIntOrNull() == expectedAnswer) {
-                        onSuccess()
-                    } else {
-                        isError = true
-                    }
-                }
-            ) {
-                Text("Continue")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
-        }
-    )
 }
 
 private fun launchUrl(context: Context, url: String) {
