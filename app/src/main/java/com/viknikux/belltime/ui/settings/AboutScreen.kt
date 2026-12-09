@@ -285,7 +285,7 @@ fun AboutScreen(
                                 )
                             },
                             modifier = Modifier.clickable {
-                                pendingAction = { launchUrl(context, "https://github.com/VikNikUX/BellTime") }
+                                pendingAction = { launchUrl(context, "https://github.com/Viknikux/BellTime") }
                                 showParentalGate = true
                             },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent)
@@ -338,7 +338,7 @@ fun AboutScreen(
                                 )
                             },
                             modifier = Modifier.clickable {
-                                pendingAction = { launchUrl(context, "https://github.com/VikNikUX/BellTime/blob/main/belltime_privacy_policy.md") }
+                                pendingAction = { launchUrl(context, "https://github.com/Viknikux/BellTime/blob/main/belltime_privacy_policy.md") }
                                 showParentalGate = true
                             },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent)
