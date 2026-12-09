@@ -153,6 +153,21 @@ fun AboutScreen(
                 textAlign = TextAlign.Center
             )
 
+            // About Card
+            OutlinedCard(
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp)
+                ) {
+                    Text(
+                        text = "Created with God, love and electricity. Offline-first, ad-free school timetable companion made by a Macedonian student in his free time.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
             // Creator block right below header (Clickable Easter Egg)
             Surface(
                 shape = RoundedCornerShape(12.dp),
@@ -166,12 +181,12 @@ fun AboutScreen(
                             onOpenDeveloperMode()
                         } else {
                             creatorTaps++
-                            val remaining = 5 - creatorTaps
+                            val remaining = 10 - creatorTaps
                             if (remaining <= 0) {
                                 DeveloperClock.enableDeveloperMode()
                                 Toast.makeText(context, "Developer mode unlocked!", Toast.LENGTH_SHORT).show()
                                 onOpenDeveloperMode()
-                            } else if (remaining <= 3) {
+                            } else if (remaining <= 9) {
                                 Toast.makeText(context, "$remaining more taps to unlock developer mode", Toast.LENGTH_SHORT).show()
                             }
                         }
@@ -206,7 +221,7 @@ fun AboutScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = if ((creatorTaps >= 5) || developerClockState.developerModeUnlocked) "Viksa" else "VikNikUX",
+                            text = if ((creatorTaps >= 1) || developerClockState.developerModeUnlocked) "Viksa" else "VikNikUX",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
