@@ -46,29 +46,27 @@ class LiveGlanceForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        try {
-            createNotificationChannel()
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-
-        // CRITICAL FIX: Immediately and unconditionally promote to foreground BEFORE any async DB lookup or off-hours check
-        val initialNotification = buildNotification(PeriodState.NoScheduleConfigured)
+        // CRITICAL FIX: Call startForeground IMMEDIATELY on the very first line of onStartCommand(), before any database lookup, coroutine, or profile check.
+        val initialNotification = buildInitialNotification()
         promoteToForeground(initialNotification)
 
         updateForegroundState()
         return START_STICKY
     }
 
+    private fun buildInitialNotification(): Notification {
+        try {
+            createNotificationChannel()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        return buildNotification(PeriodState.NoScheduleConfigured)
+    }
+
     private fun promoteToForeground(notification: Notification) {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val foregroundType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                } else {
-                    0
-                }
-                startForeground(NOTIFICATION_ID, notification, foregroundType)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }

@@ -897,16 +897,16 @@ private fun FocusTimerDashboardCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 FocusGlanceAction(
-                    label = if (session.status == "RUNNING") "Pause" else "Resume",
-                    description = if (session.status == "RUNNING") "Pause focus timer" else "Resume focus timer",
-                    icon = if (session.status == "RUNNING") Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    onClick = { onAction("TOGGLE") }
-                )
-                FocusGlanceAction(
                     label = "Skip",
                     description = "Skip focus interval",
                     icon = Icons.Rounded.SkipNext,
                     onClick = { onAction("SKIP") }
+                )
+                FocusGlanceAction(
+                    label = if (session.status == "RUNNING") "Pause" else "Play",
+                    description = if (session.status == "RUNNING") "Pause focus timer" else "Play focus timer",
+                    icon = if (session.status == "RUNNING") Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    onClick = { onAction("TOGGLE") }
                 )
                 FocusGlanceAction(
                     label = "Stop",

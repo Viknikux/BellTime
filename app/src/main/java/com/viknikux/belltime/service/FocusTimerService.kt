@@ -87,7 +87,7 @@ class FocusTimerService : Service() {
         val repository = BellTimeApplication.instance.focusSessionRepository
         val now = System.currentTimeMillis()
         val stored = repository.get()
-        if (command.action == ACTION_STOP) {
+        if (command.action == ACTION_STOP || command.action == "STOP") {
             stored?.let { session ->
                 if (session.status != "IDLE") recordSession(session, now)
                 repository.save(session.copy(status = "IDLE", pausedRemainingMillis = 0L))
@@ -106,10 +106,10 @@ class FocusTimerService : Service() {
         }
 
         val control = when (command.action) {
-            ACTION_PAUSE -> FocusTimerControl.PAUSE
-            ACTION_RESUME -> FocusTimerControl.RESUME
-            ACTION_TOGGLE -> FocusTimerControl.TOGGLE
-            ACTION_SKIP -> FocusTimerControl.SKIP
+            ACTION_PAUSE, "PAUSE" -> FocusTimerControl.PAUSE
+            ACTION_RESUME, "RESUME" -> FocusTimerControl.RESUME
+            ACTION_TOGGLE, "TOGGLE" -> FocusTimerControl.TOGGLE
+            ACTION_SKIP, "SKIP" -> FocusTimerControl.SKIP
             else -> FocusTimerControl.RECONCILE // START and PHASE_ALARM reconcile against the timestamp.
         }
         val updated = reduceFocusTimerControl(stored, control, now)
@@ -345,7 +345,16 @@ class FocusTimerService : Service() {
 
         fun start(context: Context) = dispatch(context, ACTION_START)
         fun dispatch(context: Context, action: String) {
-            val intent = Intent(context, FocusTimerService::class.java).setAction(action)
+            val resolvedAction = when (action) {
+                "START" -> ACTION_START
+                "TOGGLE" -> ACTION_TOGGLE
+                "PAUSE" -> ACTION_PAUSE
+                "RESUME" -> ACTION_RESUME
+                "SKIP" -> ACTION_SKIP
+                "STOP" -> ACTION_STOP
+                else -> action
+            }
+            val intent = Intent(context, FocusTimerService::class.java).setAction(resolvedAction)
             ContextCompat.startForegroundService(context, intent)
         }
     }

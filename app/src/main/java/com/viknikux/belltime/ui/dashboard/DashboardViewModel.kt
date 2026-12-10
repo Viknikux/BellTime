@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.viknikux.belltime.BellTimeApplication
+import com.viknikux.belltime.service.FocusTimerService
 import com.viknikux.belltime.data.entity.PeriodConfig
 import com.viknikux.belltime.data.entity.CalendarDateOverride
 import com.viknikux.belltime.data.entity.FocusSession
@@ -251,6 +252,10 @@ class DashboardViewModel(
                 e.printStackTrace()
             }
         }
+    }
+
+    fun onFocusAction(context: android.content.Context, action: String) {
+        FocusTimerService.dispatch(context, action)
     }
 
     companion object {

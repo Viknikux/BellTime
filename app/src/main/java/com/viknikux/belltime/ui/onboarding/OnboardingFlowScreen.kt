@@ -1,5 +1,10 @@
 package com.viknikux.belltime.ui.onboarding
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,16 +35,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.viknikux.belltime.R
 
 @Composable
@@ -52,12 +60,32 @@ fun OnboardingFlowScreen(
     onFinish: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    var pendingExitAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        pendingExitAction?.invoke()
+        pendingExitAction = null
+    }
+
+    val requestNotificationPermissionThenExit: (() -> Unit) -> Unit = { action ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingExitAction = action
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            action()
+        }
+    }
+
     var hasBegun by rememberSaveable { mutableStateOf(false) }
     var selectedStep by rememberSaveable { mutableIntStateOf(0) }
 
     if (!hasBegun) {
         WelcomeToBellTimeScreen(
-            onSkip = onSkip,
+            onSkip = { requestNotificationPermissionThenExit(onSkip) },
             onBegin = { hasBegun = true }
         )
         return
@@ -106,12 +134,12 @@ fun OnboardingFlowScreen(
                     ) { Text("Previous") }
                 }
                 FilledTonalButton(
-                    onClick = onSkip,
+                    onClick = { requestNotificationPermissionThenExit(onSkip) },
                     shape = CircleShape,
                     modifier = Modifier.weight(1f).height(52.dp)
                 ) { Text("Skip") }
                 Button(
-                    onClick = { if (selectedStep < 2) selectedStep++ else onFinish() },
+                    onClick = { if (selectedStep < 2) selectedStep++ else requestNotificationPermissionThenExit(onFinish) },
                     shape = CircleShape,
                     modifier = Modifier.weight(1.2f).height(52.dp)
                 ) {

@@ -1,9 +1,13 @@
 package com.viknikux.belltime.ui.onboarding
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.widget.Toast
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -187,6 +191,25 @@ fun OnboardingScreen(
         }
     }
 
+    var pendingBackAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        pendingBackAction?.invoke()
+        pendingBackAction = null
+    }
+
+    val requestNotificationPermissionAndBack: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingBackAction = onNavigateBack
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            onNavigateBack()
+        }
+    }
+
     Scaffold(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background
@@ -196,7 +219,7 @@ fun OnboardingScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            if (!embedded) TextButton(onClick = onNavigateBack) { Text("Back") }
+            if (!embedded) TextButton(onClick = requestNotificationPermissionAndBack) { Text("Back") }
             SingleChoiceSegmentedButtonRow(
                 modifier = Modifier
                     .fillMaxWidth()
