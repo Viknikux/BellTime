@@ -59,7 +59,7 @@ abstract class BellTimeProfilesDatabase : RoomDatabase() {
             return synchronized(this) {
                 INSTANCE?.let { return@synchronized it }
 
-                val appContext = context.applicationContext
+                val appContext = context.applicationContext ?: context
                 val instance = Room.databaseBuilder(
                     appContext,
                     BellTimeProfilesDatabase::class.java,
@@ -104,7 +104,8 @@ abstract class BellTimeProfilesDatabase : RoomDatabase() {
         }
 
         private fun readLegacyProfiles(context: Context): List<ScheduleProfile> {
-            val oldDatabaseFile = context.getDatabasePath("belltime_database")
+            val appContext = context.applicationContext ?: context
+            val oldDatabaseFile = appContext.getDatabasePath("belltime_database")
             if (!oldDatabaseFile.exists()) return emptyList()
 
             val legacyDatabase = try {

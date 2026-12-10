@@ -1,0 +1,11 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "belltime",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./public",
+    // /privacypolicy.html -> /privacypolicy, /privacypolicy/ -> /privacypolicy
+    "html_handling": "drop-trailing-slash",
+    "not_found_handling": "404-page"
+  }
+}

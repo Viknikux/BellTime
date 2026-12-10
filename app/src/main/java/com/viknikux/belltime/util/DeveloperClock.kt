@@ -34,7 +34,8 @@ object DeveloperClock {
     @Volatile private var preferences: SharedPreferences? = null
 
     fun initialize(context: Context) {
-        val prefs = context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        val appContext = context.applicationContext ?: context
+        val prefs = appContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
         preferences = prefs
         val clockEnabled = prefs.getBoolean(KEY_ENABLED, false)
         val modeEnabled = prefs.getBoolean(KEY_DEVELOPER_MODE_ENABLED, clockEnabled)

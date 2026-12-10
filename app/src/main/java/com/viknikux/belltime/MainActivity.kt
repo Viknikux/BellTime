@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.glance.appwidget.updateAll
 import com.viknikux.belltime.ui.navigation.BackupImportRoute
 import com.viknikux.belltime.ui.navigation.BellTimeNavHost
 import com.viknikux.belltime.ui.theme.BellTimeTheme
@@ -22,6 +23,7 @@ import com.viknikux.belltime.util.BtbBackupManager
 import com.viknikux.belltime.util.ProfileRestartManager
 import com.viknikux.belltime.util.shouldShowProfileOnboarding
 import com.viknikux.belltime.util.TimeUtils
+import com.viknikux.belltime.widget.BellTimeWidget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -81,6 +83,9 @@ class MainActivity : ComponentActivity() {
                 // before releasing the system splash.
                 delay(160)
                 initialStateLoading = false
+                launch(Dispatchers.IO) {
+                    runCatching { BellTimeWidget().updateAll(applicationContext) }
+                }
             }
 
             BellTimeTheme(

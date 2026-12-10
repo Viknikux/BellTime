@@ -119,7 +119,10 @@ class SettingsViewModel(
                 profileRepository.insertAndActivateProfile(
                     ScheduleProfile(name = name.trim(), isSelected = false)
                 )
-                ProfileRestartManager.restart(app, initialRoute = "onboarding")
+                app.refreshRepositories()
+                loadProfiles()
+                loadSettings()
+                GlanceUpdateReceiver.enqueueUpdate(app)
             }
         }
     }
@@ -146,9 +149,11 @@ class SettingsViewModel(
             LiveGlanceForegroundService.stop(app)
 
             profileRepository.setActiveProfile(profileId)
-            // Give Compose a frame to present the transition before the clean process restart.
-            delay(350)
-            ProfileRestartManager.restart(app)
+            app.refreshRepositories()
+            loadProfiles()
+            loadSettings()
+            _uiState.update { it.copy(isSwitchingProfile = false) }
+            GlanceUpdateReceiver.enqueueUpdate(app)
         }
     }
 
@@ -170,7 +175,10 @@ class SettingsViewModel(
                     GlanceUpdateReceiver.cancelAlarms(app)
                     LiveGlanceForegroundService.stop(app)
                     profileRepository.deleteProfileAndActivate(profile.id, replacementProfile!!.id)
-                    ProfileRestartManager.restart(app)
+                    app.refreshRepositories()
+                    loadProfiles()
+                    loadSettings()
+                    GlanceUpdateReceiver.enqueueUpdate(app)
                 } else {
                     profileRepository.deleteProfile(profile)
                     loadProfiles()

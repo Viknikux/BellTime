@@ -27,22 +27,50 @@ import kotlinx.coroutines.launch
 
 class BellTimeApplication : Application() {
 
-    val database by lazy { BellTimeDatabase.getDatabase(this) }
-    val profilesDatabase by lazy { BellTimeProfilesDatabase.getDatabase(this) }
-    val scheduleRepository by lazy { ScheduleRepository(database.scheduleDao()) }
-    val periodConfigRepository by lazy { PeriodConfigRepository(database.periodConfigDao()) }
-    val subjectRepository by lazy { SubjectRepository(database.subjectDao()) }
-    val reminderRepository by lazy { ReminderRepository(database.reminderDao()) }
-    val quickShiftRepository by lazy { QuickShiftRepository(database.quickShiftDao()) }
-    val shiftRotationRepository by lazy { ShiftRotationRepository(database.shiftRotationDao()) }
-    val settingsRepository by lazy { SettingsRepository(database.appSettingsDao()) }
-    val calendarDateOverrideRepository by lazy { CalendarDateOverrideRepository(database.calendarDateOverrideDao()) }
-    val focusSessionRepository by lazy { FocusSessionRepository(database.focusSessionDao()) }
-    val scheduleProfileRepository by lazy { ScheduleProfileRepository(profilesDatabase.scheduleProfileDao()) }
+    val database: BellTimeDatabase
+        get() = BellTimeDatabase.getDatabase(this)
+    val profilesDatabase: BellTimeProfilesDatabase
+        get() = BellTimeProfilesDatabase.getDatabase(this)
+
+    lateinit var scheduleRepository: ScheduleRepository
+        private set
+    lateinit var periodConfigRepository: PeriodConfigRepository
+        private set
+    lateinit var subjectRepository: SubjectRepository
+        private set
+    lateinit var reminderRepository: ReminderRepository
+        private set
+    lateinit var quickShiftRepository: QuickShiftRepository
+        private set
+    lateinit var shiftRotationRepository: ShiftRotationRepository
+        private set
+    lateinit var settingsRepository: SettingsRepository
+        private set
+    lateinit var calendarDateOverrideRepository: CalendarDateOverrideRepository
+        private set
+    lateinit var focusSessionRepository: FocusSessionRepository
+        private set
+    lateinit var scheduleProfileRepository: ScheduleProfileRepository
+        private set
+
+    fun refreshRepositories() {
+        BellTimeDatabase.resetInstance()
+        scheduleRepository = ScheduleRepository(database.scheduleDao())
+        periodConfigRepository = PeriodConfigRepository(database.periodConfigDao())
+        subjectRepository = SubjectRepository(database.subjectDao())
+        reminderRepository = ReminderRepository(database.reminderDao())
+        quickShiftRepository = QuickShiftRepository(database.quickShiftDao())
+        shiftRotationRepository = ShiftRotationRepository(database.shiftRotationDao())
+        settingsRepository = SettingsRepository(database.appSettingsDao())
+        calendarDateOverrideRepository = CalendarDateOverrideRepository(database.calendarDateOverrideDao())
+        focusSessionRepository = FocusSessionRepository(database.focusSessionDao())
+        scheduleProfileRepository = ScheduleProfileRepository(profilesDatabase.scheduleProfileDao())
+    }
 
     override fun onCreate() {
         super.onCreate()
         instance = this
+        refreshRepositories()
         DeveloperClock.initialize(this)
         applySavedSplashNightMode()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {

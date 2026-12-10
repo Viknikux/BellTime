@@ -66,6 +66,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "BellTimeWidget"
 
@@ -100,7 +101,10 @@ class BellTimeWidget : GlanceAppWidget() {
         // Always provide a usable widget tree. A temporary database/profile failure must
         // not leave the launcher with an empty widget until the next manual refresh.
         val snapshot = try {
-            loadSnapshot(context)
+            withTimeoutOrNull(8_000L) { loadSnapshot(context) } ?: run {
+                Log.w(TAG, "Widget data load exceeded 8 seconds; rendering a safe fallback")
+                LiveWidgetSnapshot()
+            }
         } catch (error: kotlinx.coroutines.CancellationException) {
             throw error
         } catch (error: Exception) {

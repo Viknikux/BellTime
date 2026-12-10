@@ -674,52 +674,6 @@ fun SettingsScreen(
                             )
                         }
 
-                        Text("Widget background", style = MaterialTheme.typography.bodyMedium)
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilterChip(
-                                selected = state.widgetBackgroundColor == "SYSTEM",
-                                onClick = { viewModel.setWidgetBackgroundColor("SYSTEM") },
-                                label = { Text("System") }
-                            )
-                            PresetWidgetBackgroundColors.forEachIndexed { index, color ->
-                                FilterChip(
-                                    selected = state.widgetBackgroundColor.equals(color, ignoreCase = true),
-                                    onClick = { viewModel.setWidgetBackgroundColor(color) },
-                                    label = { Text("Color ${index + 1}") },
-                                    leadingIcon = {
-                                        Box(
-                                            modifier = Modifier.size(16.dp).clip(CircleShape)
-                                                .background(parseHexColor(color))
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedTextField(
-                                value = widgetHexDraft,
-                                onValueChange = { widgetHexDraft = it.take(9) },
-                                modifier = Modifier.weight(1f),
-                                label = { Text("Custom HEX") },
-                                singleLine = true
-                            )
-                            OutlinedButton(
-                                onClick = {
-                                    val value = widgetHexDraft.trim()
-                                    if (value.matches(Regex("#?(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})"))) {
-                                        viewModel.setWidgetBackgroundColor(if (value.startsWith('#')) value else "#$value")
-                                    }
-                                }
-                            ) { Text("Apply") }
-                        }
-
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
@@ -890,6 +844,52 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
+                        }
+
+                        Text("Widget background color", style = MaterialTheme.typography.bodyMedium)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(
+                                selected = state.widgetBackgroundColor == "SYSTEM",
+                                onClick = { viewModel.setWidgetBackgroundColor("SYSTEM") },
+                                label = { Text("System") }
+                            )
+                            PresetWidgetBackgroundColors.forEachIndexed { index, color ->
+                                FilterChip(
+                                    selected = state.widgetBackgroundColor.equals(color, ignoreCase = true),
+                                    onClick = { viewModel.setWidgetBackgroundColor(color) },
+                                    label = { Text("Color ${index + 1}") },
+                                    leadingIcon = {
+                                        Box(
+                                            modifier = Modifier.size(16.dp).clip(CircleShape)
+                                                .background(parseHexColor(color))
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = widgetHexDraft,
+                                onValueChange = { widgetHexDraft = it.take(9) },
+                                modifier = Modifier.weight(1f),
+                                label = { Text("Custom HEX") },
+                                singleLine = true
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    val value = widgetHexDraft.trim()
+                                    if (value.matches(Regex("#?(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})"))) {
+                                        viewModel.setWidgetBackgroundColor(if (value.startsWith('#')) value else "#$value")
+                                    }
+                                }
+                            ) { Text("Apply") }
                         }
 
                         Row(

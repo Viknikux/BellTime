@@ -1,5 +1,11 @@
 package com.viknikux.belltime.ui.navigation
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.EnterTransition
@@ -170,6 +176,10 @@ fun BellTimeNavHost(
 ) {
     val backStack = rememberNavBackStack(toNavKey(initialRoute))
     val context = androidx.compose.ui.platform.LocalContext.current
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+    var wasOnboarding by remember { mutableStateOf(false) }
     LaunchedEffect(incomingBackupRoute) {
         incomingBackupRoute?.let { route ->
             if (backStack.lastOrNull() != route) backStack.add(route)
@@ -179,6 +189,15 @@ fun BellTimeNavHost(
     val appSettings by BellTimeApplication.instance.settingsRepository.settings.collectAsStateWithLifecycle(initialValue = null)
     val rawCurrentKey = backStack.lastOrNull() ?: DashboardRoute
     val currentKey = toNavKey(rawCurrentKey)
+    LaunchedEffect(currentKey) {
+        val isOnboarding = currentKey is OnboardingRoute
+        if (wasOnboarding && !isOnboarding && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        wasOnboarding = isOnboarding
+    }
 
     val bottomNavItems = remember {
         listOf(

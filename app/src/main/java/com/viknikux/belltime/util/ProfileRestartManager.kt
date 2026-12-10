@@ -15,7 +15,7 @@ object ProfileRestartManager {
 
     /** Starts a clean app process so no repository or Room singleton can keep the old profile. */
     fun restart(context: Context, initialRoute: String? = null) {
-        val appContext = context.applicationContext
+        val appContext = context.applicationContext ?: context
         val launchIntent = Intent(appContext, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
             if (initialRoute != null) putExtra(EXTRA_INITIAL_ROUTE, initialRoute)

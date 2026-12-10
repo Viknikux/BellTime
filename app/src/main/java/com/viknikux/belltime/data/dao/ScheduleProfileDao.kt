@@ -24,6 +24,9 @@ interface ScheduleProfileDao {
     @Query("SELECT * FROM schedule_profiles WHERE isSelected = 1 LIMIT 1")
     fun getActiveProfileSync(): ScheduleProfile?
 
+    @Query("SELECT id FROM schedule_profiles WHERE isSelected = 1 LIMIT 1")
+    fun getActiveProfileIdFlow(): Flow<Long?>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertProfile(profile: ScheduleProfile): Long
 

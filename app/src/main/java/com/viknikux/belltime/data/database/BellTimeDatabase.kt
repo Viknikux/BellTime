@@ -10,7 +10,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.viknikux.belltime.data.dao.*
 import com.viknikux.belltime.data.entity.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
+import java.util.concurrent.ConcurrentHashMap
 
 @Database(
     entities = [
@@ -230,11 +234,12 @@ abstract class BellTimeDatabase : RoomDatabase() {
         }
 
         fun getDatabase(context: Context): BellTimeDatabase {
+            val appContext = context.applicationContext ?: context
             return synchronized(this) {
                 // This Room query must run off the main thread. Falling back to profile 1
                 // after a main-thread query failure could silently open the wrong database.
                 val activeId = runBlocking(Dispatchers.IO) {
-                    val dao = BellTimeProfilesDatabase.getDatabase(context)
+                    val dao = BellTimeProfilesDatabase.getDatabase(appContext)
                         .scheduleProfileDao()
                     val profiles = dao.getAllProfilesSync()
                     val selected = profiles.firstOrNull { it.isSelected }
@@ -256,7 +261,7 @@ abstract class BellTimeDatabase : RoomDatabase() {
                 } catch (e: Exception) {
                     e.printStackTrace()
                 }
-                val instance = openDatabaseForProfile(context, activeId)
+                val instance = openDatabaseForProfile(appContext, activeId)
                 currentProfileId = activeId
                 INSTANCE = instance
                 instance
@@ -266,8 +271,9 @@ abstract class BellTimeDatabase : RoomDatabase() {
         /** Opens a profile database without changing the active profile singleton. */
         fun openDatabaseForProfile(context: Context, profileId: Long): BellTimeDatabase {
             val dbName = databaseNameForProfile(profileId)
+            val appContext = context.applicationContext ?: context
             return Room.databaseBuilder(
-                context.applicationContext,
+                appContext,
                 BellTimeDatabase::class.java,
                 dbName
             )
