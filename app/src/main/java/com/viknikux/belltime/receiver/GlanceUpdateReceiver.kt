@@ -26,9 +26,15 @@ class GlanceUpdateReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 // Notifications retain their minute refresh. The widgets themselves
-                // use system Chronometers and rebuild only at configured transitions.
+                // use system Chronometers and rebuild on schedule transitions plus a
+                // five-minute health refresh while the app's alarm loop is active.
                 when (intent?.action) {
-                    ACTION_NOTIFICATION_TICK -> Unit
+                    ACTION_NOTIFICATION_TICK -> {
+                        if (System.currentTimeMillis() / 60_000L % 5L == 0L) {
+                            runCatching { BellTimeWidget().updateAll(context) }
+                                .onFailure { it.printStackTrace() }
+                        }
+                    }
                     ACTION_WIDGET_PROGRESS -> runCatching { BellTimeWidget().updateAll(context) }
                         .onFailure { it.printStackTrace() }
                     else -> {
@@ -43,8 +49,9 @@ class GlanceUpdateReceiver : BroadcastReceiver() {
                 // foreground notification service.
                 if (intent?.action != ACTION_WIDGET_PROGRESS) {
                     val suppressClassNotification = runCatching {
-                        val app = BellTimeApplication.instance
-                        val override = app.database.calendarDateOverrideDao()
+                        val app = context.applicationContext as? BellTimeApplication
+                        val db = app?.database ?: com.viknikux.belltime.data.database.BellTimeDatabase.getDatabase(context.applicationContext)
+                        val override = db.calendarDateOverrideDao()
                             .getForDate(TimeUtils.getTodayIsoDate(DeveloperClock.nowMillis()))
                         SchoolDayStatusResolver.isExplicitNonSchoolOverride(override)
                     }.getOrDefault(false)

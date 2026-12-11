@@ -107,10 +107,10 @@ class BellTimeWidget : GlanceAppWidget() {
             }
         } catch (error: kotlinx.coroutines.CancellationException) {
             throw error
-        } catch (error: Exception) {
+        } catch (error: Throwable) {
             Log.e(TAG, "Unable to load live widget data", error)
-            GlanceUpdateReceiver.scheduleWidgetTransition(context, null)
-            GlanceUpdateReceiver.scheduleWidgetProgressTick(context, active = false)
+            runCatching { GlanceUpdateReceiver.scheduleWidgetTransition(context, null) }
+            runCatching { GlanceUpdateReceiver.scheduleWidgetProgressTick(context, active = false) }
             LiveWidgetSnapshot()
         }
 
@@ -122,14 +122,19 @@ class BellTimeWidget : GlanceAppWidget() {
     }
 
     private suspend fun loadSnapshot(context: Context): LiveWidgetSnapshot {
-        val database = BellTimeApplication.instance.database
-        val settings = database.appSettingsDao().getSettingsSync() ?: AppSettings()
+        val app = context.applicationContext as? BellTimeApplication
+        val database = app?.database ?: com.viknikux.belltime.data.database.BellTimeDatabase.getDatabase(context.applicationContext)
+        val settings = runCatching { database.appSettingsDao().getSettingsSync() }.getOrNull() ?: AppSettings()
         val now = DeveloperClock.nowMillis()
         val realNow = System.currentTimeMillis()
-        val reminders = database.reminderDao().getAllRemindersSync()
+        val reminders = runCatching {
+            database.reminderDao().getAllRemindersSync()
+        }.getOrDefault(emptyList())
             .filterNot { it.isCompleted }
             .sortedBy { it.dueDateMillis }
-        val subjectsById = database.subjectDao().getAllSubjectsSync().associateBy { it.id }
+        val subjectsById = runCatching {
+            database.subjectDao().getAllSubjectsSync()
+        }.getOrDefault(emptyList()).associateBy { it.id }
         val upcomingReminders = reminders.take(6).map { reminder ->
             WidgetReminder(
                 title = reminder.title,
@@ -144,12 +149,12 @@ class BellTimeWidget : GlanceAppWidget() {
             .filter { it in 1..7 }
             .toSet()
             .ifEmpty { setOf(1, 2, 3, 4, 5) }
-        val dateOverride = database.calendarDateOverrideDao().getForDate(todayIso)
-        val allOverrides = database.calendarDateOverrideDao().getAllSync()
-        val rotation = database.shiftRotationDao().getShiftRotationSync()
-        val allScheduleItems = database.scheduleDao().getAllScheduleItemsWithSubjectSync()
-        val periodConfigs = database.periodConfigDao().getAllPeriodConfigsSync()
-        val quickShifts = database.quickShiftDao().getAllQuickShiftsSync()
+        val dateOverride = runCatching { database.calendarDateOverrideDao().getForDate(todayIso) }.getOrNull()
+        val allOverrides = runCatching { database.calendarDateOverrideDao().getAllSync() }.getOrDefault(emptyList())
+        val rotation = runCatching { database.shiftRotationDao().getShiftRotationSync() }.getOrNull()
+        val allScheduleItems = runCatching { database.scheduleDao().getAllScheduleItemsWithSubjectSync() }.getOrDefault(emptyList())
+        val periodConfigs = runCatching { database.periodConfigDao().getAllPeriodConfigsSync() }.getOrDefault(emptyList())
+        val quickShifts = runCatching { database.quickShiftDao().getAllQuickShiftsSync() }.getOrDefault(emptyList())
         val nextSchoolStart = NextSchoolDayResolver.resolve(
             nowMillis = now,
             scheduleItems = allScheduleItems,

@@ -36,16 +36,35 @@ object FocusTimerWidget {
     private val refreshMutex = Mutex()
 
     suspend fun refresh(context: Context) = refreshMutex.withLock {
-        val appWidgetManager = AppWidgetManager.getInstance(context)
-        val component = ComponentName(context, FocusTimerWidgetReceiver::class.java)
-        val widgetIds = appWidgetManager.getAppWidgetIds(component)
-        if (widgetIds.isEmpty()) return
+        try {
+            val appWidgetManager = AppWidgetManager.getInstance(context)
+            val component = ComponentName(context, FocusTimerWidgetReceiver::class.java)
+            val widgetIds = appWidgetManager.getAppWidgetIds(component)
+            if (widgetIds.isEmpty()) return@withLock
 
-        val app = context.applicationContext as? BellTimeApplication ?: return
-        val settings = app.database.appSettingsDao().getSettingsSync() ?: AppSettings()
-        val session = app.database.focusSessionDao().get()
-            ?.takeIf { it.status == "RUNNING" || it.status == "PAUSED" }
-        update(context, widgetIds, session, settings)
+            val app = context.applicationContext as? BellTimeApplication
+            val db = app?.database ?: runCatching {
+                com.viknikux.belltime.data.database.BellTimeDatabase.getDatabase(context.applicationContext)
+            }.getOrNull()
+
+            val settings = runCatching { db?.appSettingsDao()?.getSettingsSync() }.getOrNull() ?: AppSettings()
+            val session = runCatching {
+                db?.focusSessionDao()?.get()
+                    ?.takeIf { it.status == "RUNNING" || it.status == "PAUSED" }
+            }.getOrNull()
+
+            update(context, widgetIds, session, settings)
+        } catch (t: Throwable) {
+            android.util.Log.e("FocusTimerWidget", "Error refreshing FocusTimerWidget", t)
+            runCatching {
+                val appWidgetManager = AppWidgetManager.getInstance(context)
+                val component = ComponentName(context, FocusTimerWidgetReceiver::class.java)
+                val widgetIds = appWidgetManager.getAppWidgetIds(component)
+                if (widgetIds.isNotEmpty()) {
+                    update(context, widgetIds, null, AppSettings())
+                }
+            }
+        }
     }
 
     private fun update(context: Context, widgetIds: IntArray, session: FocusSession?, settings: AppSettings) {

@@ -1,9 +1,29 @@
-# Room entities, DAOs, repositories, models
+# Jetpack Glance & Widget Receivers
+-keep class androidx.glance.** { *; }
+-keepclassmembers class androidx.glance.** { *; }
+-keep class com.viknikux.belltime.widget.** { *; }
+-keepclassmembers class com.viknikux.belltime.widget.** { *; }
+-keep class * extends androidx.glance.appwidget.GlanceAppWidget { *; }
+-keep class * extends androidx.glance.appwidget.GlanceAppWidgetReceiver { *; }
+
+# Room & Serialization State
+-keep class androidx.room.** { *; }
+-keepclassmembers class * extends androidx.room.RoomDatabase { *; }
+-keep class com.viknikux.belltime.data.entity.** { *; }
+-keep class com.viknikux.belltime.data.model.** { *; }
+-keepclassmembers class com.viknikux.belltime.data.dao.** { *; }
 -keep class com.viknikux.belltime.data.** { *; }
 -dontwarn com.viknikux.belltime.data.**
 
-# Room Database
--keep class * extends androidx.room.RoomDatabase
+# WorkManager
+-keep class androidx.work.** { *; }
+-keepclassmembers class androidx.work.** { *; }
+
+# Receivers & Services
+-keep class com.viknikux.belltime.receiver.** { *; }
+-keepclassmembers class com.viknikux.belltime.receiver.** { *; }
+-keep class com.viknikux.belltime.service.** { *; }
+-keepclassmembers class com.viknikux.belltime.service.** { *; }
 
 # Kotlinx Serialization
 -keepattributes *Annotation*,ElementValueAttribute
@@ -18,11 +38,6 @@
     *** serializer(...);
 }
 -keep class kotlinx.serialization.** { *; }
-
-# Jetpack Glance
--keep class androidx.glance.** { *; }
--keepclassmembers class * extends androidx.glance.appwidget.GlanceAppWidget { *; }
--keepclassmembers class * extends androidx.glance.appwidget.GlanceAppWidgetReceiver { *; }
 
 # Coroutines
 -keepclassmembers class kotlinx.coroutines.** { *; }
