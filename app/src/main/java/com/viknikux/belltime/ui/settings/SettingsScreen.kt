@@ -40,6 +40,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
@@ -380,7 +381,7 @@ fun SettingsScreen(
                 )
                 SettingsDestinationCard(
                     title = "Personalisation",
-                    description = "Theme, accent color, and navigation bar.",
+                    description = "Theme, accent color, navigation bar style, blur, and haptics.",
                     icon = Icons.Rounded.Palette,
                     onClick = { selectedSettingsPage = "PERSONALISATION" }
                 )
@@ -623,6 +624,9 @@ fun SettingsScreen(
             }
 
             if (page == "PERSONALISATION") {
+                NavigationBarSettingsCard(state = state, viewModel = viewModel)
+                BlurAndGlassmorphismSettingsCard(state = state, viewModel = viewModel)
+
                 // Visual Customization Card
                 Card(
                     shape = RoundedCornerShape(20.dp),
@@ -758,21 +762,6 @@ fun SettingsScreen(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Navigation Bar", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("Choose a floating pill or a fixed dock.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = state.navigationBarMode == "FLOATING", onClick = { viewModel.setNavigationBarMode("FLOATING") }, label = { Text("Floating pill") })
-                            FilterChip(selected = state.navigationBarMode == "DOCKED", onClick = { viewModel.setNavigationBarMode("DOCKED") }, label = { Text("Docked") })
-                        }
-                    }
-                }
-
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -844,6 +833,18 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                GlanceUpdateReceiver.enqueueUpdate(context)
+                                Toast.makeText(context, "Refreshing BellTime widget…", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.Widgets, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Refresh widget")
                         }
 
                         Text("Widget background color", style = MaterialTheme.typography.bodyMedium)
@@ -1179,6 +1180,196 @@ fun SettingsScreen(
                 TextButton(onClick = { showExportOptions = false }) { Text("Cancel") }
             }
         )
+    }
+}
+
+@Composable
+private fun NavigationBarSettingsCard(state: SettingsUiState, viewModel: SettingsViewModel) {
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Navigation Bar", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                "Set floating or docked style, transparency or live blur of the screen behind it, and haptics.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = state.navigationBarMode == "FLOATING",
+                    onClick = { viewModel.setNavigationBarMode("FLOATING") },
+                    label = { Text("Floating pill") }
+                )
+                FilterChip(
+                    selected = state.navigationBarMode == "DOCKED",
+                    onClick = { viewModel.setNavigationBarMode("DOCKED") },
+                    label = { Text("Docked") }
+                )
+            }
+            Text("Bar appearance", style = MaterialTheme.typography.labelLarge)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("TRANSPARENT" to "Transparent", "OPAQUE" to "Opaque", "BLUR" to "Live blur").forEach { (value, label) ->
+                    FilterChip(
+                        selected = state.navigationBarAppearance == value,
+                        onClick = { viewModel.setNavigationBarAppearance(value) },
+                        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            Text("Floating Pill Style Preset", style = MaterialTheme.typography.labelLarge)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("FLOATING" to "Floating", "ROUNDED" to "Rounded", "COMPACT" to "Compact").forEach { (value, label) ->
+                    FilterChip(
+                        selected = state.pillStyle == value,
+                        onClick = { viewModel.setPillStyle(value) },
+                        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Floating Pill Backdrop Blur", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "Apply live blur effect under the floating navigation bar.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = state.isPillBlurEnabled, onCheckedChange = viewModel::setPillBlurEnabled)
+            }
+            Column(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Floating Pill Translucency & Opacity", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "${(state.pillOpacity * 100).toInt()}%",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Slider(
+                    value = state.pillOpacity,
+                    onValueChange = { viewModel.setPillOpacity(it, false) },
+                    onValueChangeFinished = { viewModel.persistSettings() },
+                    valueRange = 0.2f..1.0f
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Navigation haptics", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "Pulse when selecting or dragging between tabs.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = state.navigationBarHaptics, onCheckedChange = viewModel::setNavigationBarHaptics)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BlurAndGlassmorphismSettingsCard(state: SettingsUiState, viewModel: SettingsViewModel) {
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.BlurOn,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "Gaussian Blur & Glassmorphism",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Text(
+                "Customize backdrop blur intensity and glassmorphism visual effects across the app.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Gaussian Blur Effects", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "Enable screen background blur behind translucent elements.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = state.isGaussianBlurEnabled, onCheckedChange = viewModel::setGaussianBlurEnabled)
+            }
+
+            if (state.isGaussianBlurEnabled) {
+                Column(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Blur Radius", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "${state.blurRadius.toInt()} dp",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Slider(
+                        value = state.blurRadius,
+                        onValueChange = { viewModel.setBlurRadius(it, false) },
+                        onValueChangeFinished = { viewModel.persistSettings() },
+                        valueRange = 4f..48f,
+                        steps = 21
+                    )
+                }
+            }
+
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Glassmorphism Effects", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "Apply frosted glass sheen and highlighted translucent borders.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = state.isGlassmorphismEnabled, onCheckedChange = viewModel::setGlassmorphismEnabled)
+            }
+        }
     }
 }
 

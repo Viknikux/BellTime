@@ -58,6 +58,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -68,6 +70,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.navigation3.runtime.NavKey
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.floor
@@ -147,6 +153,26 @@ private fun indexAt(geometry: TabGeometry, x: Float): Int {
     return geometry.widths.lastIndex
 }
 
+/** Draws a live blur of the app content registered with the shared Haze state. */
+private fun Modifier.thenIfBackdropBlur(
+    appearance: String,
+    hazeState: HazeState?,
+    surfaceColor: Color,
+    blurRadiusDp: Dp = 24.dp,
+    isPillBlurEnabled: Boolean = true
+): Modifier {
+    if (appearance != "BLUR" || !isPillBlurEnabled) return this
+    val state = hazeState ?: return background(surfaceColor.copy(alpha = 0.88f))
+    return hazeEffect(
+        state = state,
+        style = HazeStyle(
+            blurRadius = blurRadiusDp,
+            backgroundColor = surfaceColor.copy(alpha = 0.34f),
+            tint = HazeTint(surfaceColor.copy(alpha = 0.18f))
+        )
+    )
+}
+
 @Composable
 fun FloatingPillNavigationBar(
     bottomNavItems: List<BottomNavItem>,
@@ -155,6 +181,13 @@ fun FloatingPillNavigationBar(
     onTabSelected: (NavKey) -> Unit,
     isDocked: Boolean = false,
     disableAnimations: Boolean = false,
+    appearance: String = "TRANSPARENT",
+    hapticsEnabled: Boolean = true,
+    pillOpacity: Float = 0.85f,
+    isPillBlurEnabled: Boolean = true,
+    pillStyle: String = "FLOATING",
+    blurRadius: Float = 24.0f,
+    hazeState: HazeState? = null,
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
@@ -164,6 +197,7 @@ fun FloatingPillNavigationBar(
     val navBarBottomDp = with(density) { navBarBottomPx.toDp() }
     val imeBottomPx = WindowInsets.ime.getBottom(density)
     val imeBottomDp = with(density) { imeBottomPx.toDp() }
+    val haptic = LocalHapticFeedback.current
 
     val smartBottomPadding = when {
         imeBottomPx > 0 -> imeBottomDp + 12.dp
@@ -175,20 +209,25 @@ fun FloatingPillNavigationBar(
 
     if (isDocked) {
         val dockSelectionColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
+        val dockSurfaceColor = when (appearance) {
+            "OPAQUE" -> MaterialTheme.colorScheme.surface
+            "BLUR" -> MaterialTheme.colorScheme.surface.copy(alpha = 0.62f)
+            else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.84f)
+        }
         val dockBottomPadding = if (imeBottomPx > 0) imeBottomDp else navBarBottomDp
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .background(Color(0xFF0B0C10))
+                .background(if (appearance == "BLUR") Color.Transparent else dockSurfaceColor)
                 .padding(bottom = dockBottomPadding),
             contentAlignment = Alignment.BottomCenter
         ) {
             Surface(
                 shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
-                color = Color(0xFF0B0C10),
+                color = if (appearance == "BLUR") Color.Transparent else dockSurfaceColor,
                 tonalElevation = 0.dp,
                 shadowElevation = 0.dp,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().thenIfBackdropBlur(appearance, hazeState, dockSurfaceColor, blurRadius.dp, isPillBlurEnabled)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().height(DOCKED_NAV_BAR_HEIGHT_DP.dp).padding(horizontal = 8.dp, vertical = 5.dp),
@@ -206,7 +245,12 @@ fun FloatingPillNavigationBar(
                                     role = Role.Tab,
                                     indication = null,
                                     interactionSource = remember { MutableInteractionSource() }
-                                ) { if (!selected) onTabSelected(item.route) }
+                                ) {
+                                    if (!selected) {
+                                        if (hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onTabSelected(item.route)
+                                    }
+                                }
                                 .padding(vertical = 2.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
@@ -251,7 +295,6 @@ fun FloatingPillNavigationBar(
         contentAlignment = Alignment.Center
     ) {
         val scope = rememberCoroutineScope()
-        val haptic = LocalHapticFeedback.current
 
         // ── Concentric geometry: one uniform inset all around the dock ──────────────────────
         val innerPadding = 6.dp
@@ -312,6 +355,12 @@ fun FloatingPillNavigationBar(
             }
         }
 
+        val containerShape = when (pillStyle) {
+            "ROUNDED" -> RoundedCornerShape(20.dp)
+            "COMPACT" -> RoundedCornerShape(12.dp)
+            else -> CircleShape
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -319,16 +368,21 @@ fun FloatingPillNavigationBar(
         ) {
             // Dock background
             Surface(
-                shape = if (isDocked) RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp) else CircleShape,
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                shape = if (isDocked) RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp) else containerShape,
+                color = when (appearance) {
+                    "OPAQUE" -> MaterialTheme.colorScheme.surface
+                    "BLUR" -> Color.Transparent
+                    else -> MaterialTheme.colorScheme.surface.copy(alpha = pillOpacity.coerceIn(0.1f, 1.0f))
+                },
                 tonalElevation = if (isDocked) 2.dp else 6.dp,
                 shadowElevation = if (isDocked) 0.dp else 10.dp,
                 modifier = Modifier
                     .fillMaxSize()
+                    .thenIfBackdropBlur(appearance, hazeState, MaterialTheme.colorScheme.surface, blurRadius.dp, isPillBlurEnabled)
                     .then(if (isDocked) Modifier else Modifier.border(
                         width = 1.dp,
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                        shape = CircleShape
+                        shape = containerShape
                     ))
             ) {}
 
@@ -400,7 +454,7 @@ fun FloatingPillNavigationBar(
                                 val maxLeft = { (latestTotal - dragWidth).coerceAtLeast(0f) }
                                 previewIndex = indexAt(latestGeometry, dragLeft + dragWidth / 2f)
                                 isGrabbed = true
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                if (hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 scope.launch { dragBlend.snapTo(1f) }
 
                                 fun moveBy(dx: Float) {
@@ -408,7 +462,7 @@ fun FloatingPillNavigationBar(
                                     val idx = indexAt(latestGeometry, dragLeft + dragWidth / 2f)
                                     if (idx != previewIndex) {
                                         previewIndex = idx
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        if (hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     }
                                 }
 
@@ -486,6 +540,7 @@ fun FloatingPillNavigationBar(
                                 ) {
                                     targetIndex = index
                                     previewIndex = index
+                                    if (hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     if (currentKey != item.route) onTabSelected(item.route)
                                 },
                             contentAlignment = Alignment.Center

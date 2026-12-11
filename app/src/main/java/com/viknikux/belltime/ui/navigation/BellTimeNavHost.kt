@@ -58,6 +58,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -88,6 +89,8 @@ import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
+import dev.chrisbanes.haze.rememberHazeState
+import dev.chrisbanes.haze.hazeSource
 import com.viknikux.belltime.ui.dashboard.DashboardScreen
 import com.viknikux.belltime.ui.dashboard.DashboardViewModel
 import com.viknikux.belltime.ui.backup.BackupImportScreen
@@ -212,26 +215,47 @@ fun BellTimeNavHost(
     val density = LocalDensity.current
     val navBarHeightPx = with(density) { 100.dp.toPx() }
     val isDocked = appSettings?.navigationBarMode == "DOCKED"
+    val disableAnimations = appSettings?.disableAnimations == true
+    // Blur is only attached to the bar when selected. Enable the legacy renderer too so the
+    // explicit blur option remains a real backdrop blur on older supported Android versions.
+    val hazeState = rememberHazeState(blurEnabled = true)
     val dockContentClearance = if (isDocked && currentKey !is OnboardingRoute) {
         with(density) { DOCKED_NAV_BAR_HEIGHT_DP.dp + WindowInsets.navigationBars.getBottom(this).toDp() }
     } else {
         0.dp
     }
     var navBarOffset by remember { mutableFloatStateOf(0f) }
+    var scrollDistancePx by remember { mutableFloatStateOf(0f) }
+    var scrollDirection by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(currentKey, isDocked) {
         // Start each destination with the floating bar fully visible, including on back navigation.
         navBarOffset = 0f
     }
 
-    val nestedScrollConnection = remember(isDocked, navBarHeightPx) {
+    val nestedScrollConnection = remember(isDocked, navBarHeightPx, disableAnimations) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (isDocked) {
                     navBarOffset = 0f
+                    scrollDistancePx = 0f
                     return Offset.Zero
                 }
-                navBarOffset = (navBarOffset + available.y * 1.2f).coerceIn(-navBarHeightPx, 0f)
+                if (disableAnimations) {
+                    val thresholdPx = with(density) { 28.dp.toPx() }
+                    val direction = available.y.compareTo(0f)
+                    if (direction != 0) {
+                        if (direction != scrollDirection) scrollDistancePx = 0f
+                        scrollDirection = direction
+                        scrollDistancePx += kotlin.math.abs(available.y)
+                        if (scrollDistancePx >= thresholdPx) {
+                            navBarOffset = if (direction < 0) -navBarHeightPx else 0f
+                            scrollDistancePx = 0f
+                        }
+                    }
+                } else {
+                    navBarOffset = (navBarOffset + available.y * 1.2f).coerceIn(-navBarHeightPx, 0f)
+                }
                 return Offset.Zero
             }
         }
@@ -491,6 +515,7 @@ fun BellTimeNavHost(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(bottom = dockContentClearance)
+                .hazeSource(hazeState)
                 .background(MaterialTheme.colorScheme.background)
         )
 
@@ -515,6 +540,13 @@ fun BellTimeNavHost(
                 },
                 isDocked = isDocked,
                 disableAnimations = appSettings?.disableAnimations == true,
+                appearance = appSettings?.navigationBarAppearance ?: "TRANSPARENT",
+                hapticsEnabled = appSettings?.navigationBarHaptics != false,
+                pillOpacity = appSettings?.pillOpacity ?: 0.85f,
+                isPillBlurEnabled = appSettings?.isPillBlurEnabled != false,
+                pillStyle = appSettings?.pillStyle ?: "FLOATING",
+                blurRadius = appSettings?.blurRadius ?: 24.0f,
+                hazeState = hazeState,
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
         }

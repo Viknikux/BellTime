@@ -30,7 +30,7 @@ import java.util.concurrent.ConcurrentHashMap
         DailyUsageStat::class,
         FocusSessionHistory::class
     ],
-    version = 15,
+    version = 17,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -233,6 +233,41 @@ abstract class BellTimeDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN navigationBarAppearance TEXT NOT NULL DEFAULT 'TRANSPARENT'")
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN navigationBarHaptics INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
+        private val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val columns = mutableSetOf<String>()
+                db.query("PRAGMA table_info(`app_settings`)").use { cursor ->
+                    val nameColumn = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) if (nameColumn >= 0) columns += cursor.getString(nameColumn)
+                }
+                if ("isGaussianBlurEnabled" !in columns) {
+                    db.execSQL("ALTER TABLE app_settings ADD COLUMN isGaussianBlurEnabled INTEGER NOT NULL DEFAULT 1")
+                }
+                if ("blurRadius" !in columns) {
+                    db.execSQL("ALTER TABLE app_settings ADD COLUMN blurRadius REAL NOT NULL DEFAULT 24.0")
+                }
+                if ("isGlassmorphismEnabled" !in columns) {
+                    db.execSQL("ALTER TABLE app_settings ADD COLUMN isGlassmorphismEnabled INTEGER NOT NULL DEFAULT 1")
+                }
+                if ("pillOpacity" !in columns) {
+                    db.execSQL("ALTER TABLE app_settings ADD COLUMN pillOpacity REAL NOT NULL DEFAULT 0.85")
+                }
+                if ("isPillBlurEnabled" !in columns) {
+                    db.execSQL("ALTER TABLE app_settings ADD COLUMN isPillBlurEnabled INTEGER NOT NULL DEFAULT 1")
+                }
+                if ("pillStyle" !in columns) {
+                    db.execSQL("ALTER TABLE app_settings ADD COLUMN pillStyle TEXT NOT NULL DEFAULT 'FLOATING'")
+                }
+            }
+        }
+
         fun getDatabase(context: Context): BellTimeDatabase {
             val appContext = context.applicationContext ?: context
             return synchronized(this) {
@@ -277,7 +312,7 @@ abstract class BellTimeDatabase : RoomDatabase() {
                 BellTimeDatabase::class.java,
                 dbName
             )
-                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
+                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17)
                 .build()
         }
 

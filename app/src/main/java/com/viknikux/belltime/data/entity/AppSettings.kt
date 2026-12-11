@@ -18,6 +18,14 @@ data class AppSettings(
     @ColumnInfo(defaultValue = "'SYSTEM'") val widgetBackgroundColor: String = "SYSTEM",
     @ColumnInfo(defaultValue = "'FLOATING'") val navigationBarMode: String = "FLOATING", // "FLOATING", "DOCKED"
     @ColumnInfo(defaultValue = "0") val disableAnimations: Boolean = false,
+    @ColumnInfo(defaultValue = "'TRANSPARENT'") val navigationBarAppearance: String = "TRANSPARENT", // TRANSPARENT, OPAQUE, BLUR
+    @ColumnInfo(defaultValue = "1") val navigationBarHaptics: Boolean = true,
+    @ColumnInfo(defaultValue = "1") val isGaussianBlurEnabled: Boolean = true,
+    @ColumnInfo(defaultValue = "24.0") val blurRadius: Float = 24.0f,
+    @ColumnInfo(defaultValue = "1") val isGlassmorphismEnabled: Boolean = true,
+    @ColumnInfo(defaultValue = "0.85") val pillOpacity: Float = 0.85f,
+    @ColumnInfo(defaultValue = "1") val isPillBlurEnabled: Boolean = true,
+    @ColumnInfo(defaultValue = "'FLOATING'") val pillStyle: String = "FLOATING",
     @ColumnInfo(defaultValue = "'1,2,3,4,5'") val activeSchoolDays: String = "1,2,3,4,5", // ISO day numbers: Monday=1 ... Sunday=7
     @ColumnInfo(defaultValue = "25") val focusMinutes: Int = 25,
     @ColumnInfo(defaultValue = "5") val shortBreakMinutes: Int = 5,

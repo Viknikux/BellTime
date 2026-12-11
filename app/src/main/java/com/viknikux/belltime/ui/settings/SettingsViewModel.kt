@@ -36,6 +36,14 @@ data class SettingsUiState(
     val widgetBackgroundColor: String = "SYSTEM",
     val navigationBarMode: String = "FLOATING",
     val disableAnimations: Boolean = false,
+    val navigationBarAppearance: String = "TRANSPARENT",
+    val navigationBarHaptics: Boolean = true,
+    val isGaussianBlurEnabled: Boolean = true,
+    val blurRadius: Float = 24.0f,
+    val isGlassmorphismEnabled: Boolean = true,
+    val pillOpacity: Float = 0.85f,
+    val isPillBlurEnabled: Boolean = true,
+    val pillStyle: String = "FLOATING",
     val activeSchoolDays: Set<Int> = setOf(1, 2, 3, 4, 5),
     val reminderNotificationsEnabled: Boolean = true,
     val defaultReminderLeadMinutes: Int = 0,
@@ -89,6 +97,14 @@ class SettingsViewModel(
                     widgetBackgroundColor = settings.widgetBackgroundColor,
                     navigationBarMode = settings.navigationBarMode,
                     disableAnimations = settings.disableAnimations,
+                    navigationBarAppearance = settings.navigationBarAppearance,
+                    navigationBarHaptics = settings.navigationBarHaptics,
+                    isGaussianBlurEnabled = settings.isGaussianBlurEnabled,
+                    blurRadius = settings.blurRadius,
+                    isGlassmorphismEnabled = settings.isGlassmorphismEnabled,
+                    pillOpacity = settings.pillOpacity,
+                    isPillBlurEnabled = settings.isPillBlurEnabled,
+                    pillStyle = settings.pillStyle,
                     reminderNotificationsEnabled = settings.reminderNotificationsEnabled,
                     defaultReminderLeadMinutes = settings.defaultReminderLeadMinutes,
                     activeSchoolDays = settings.activeSchoolDays.split(',').mapNotNull { it.toIntOrNull() }.filter { it in 1..7 }.toSet()
@@ -208,6 +224,14 @@ class SettingsViewModel(
                 widgetBackgroundColor = state.widgetBackgroundColor,
                 navigationBarMode = state.navigationBarMode,
                 disableAnimations = state.disableAnimations,
+                navigationBarAppearance = state.navigationBarAppearance,
+                navigationBarHaptics = state.navigationBarHaptics,
+                isGaussianBlurEnabled = state.isGaussianBlurEnabled,
+                blurRadius = state.blurRadius,
+                isGlassmorphismEnabled = state.isGlassmorphismEnabled,
+                pillOpacity = state.pillOpacity,
+                isPillBlurEnabled = state.isPillBlurEnabled,
+                pillStyle = state.pillStyle,
                 activeSchoolDays = state.activeSchoolDays.sorted().joinToString(","),
                 reminderNotificationsEnabled = state.reminderNotificationsEnabled,
                 defaultReminderLeadMinutes = state.defaultReminderLeadMinutes
@@ -272,6 +296,48 @@ class SettingsViewModel(
 
     fun setDisableAnimations(disabled: Boolean) {
         _uiState.update { it.copy(disableAnimations = disabled) }
+        persistSettings()
+    }
+
+    fun setNavigationBarAppearance(appearance: String) {
+        val selected = appearance.uppercase().takeIf { it in setOf("TRANSPARENT", "OPAQUE", "BLUR") } ?: "TRANSPARENT"
+        _uiState.update { it.copy(navigationBarAppearance = selected) }
+        persistSettings()
+    }
+
+    fun setNavigationBarHaptics(enabled: Boolean) {
+        _uiState.update { it.copy(navigationBarHaptics = enabled) }
+        persistSettings()
+    }
+
+    fun setGaussianBlurEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(isGaussianBlurEnabled = enabled) }
+        persistSettings()
+    }
+
+    fun setBlurRadius(radius: Float, persist: Boolean = true) {
+        _uiState.update { it.copy(blurRadius = radius) }
+        if (persist) persistSettings()
+    }
+
+    fun setGlassmorphismEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(isGlassmorphismEnabled = enabled) }
+        persistSettings()
+    }
+
+    fun setPillOpacity(opacity: Float, persist: Boolean = true) {
+        _uiState.update { it.copy(pillOpacity = opacity) }
+        if (persist) persistSettings()
+    }
+
+    fun setPillBlurEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(isPillBlurEnabled = enabled) }
+        persistSettings()
+    }
+
+    fun setPillStyle(style: String) {
+        val selected = style.uppercase().takeIf { it in setOf("FLOATING", "ROUNDED", "COMPACT") } ?: "FLOATING"
+        _uiState.update { it.copy(pillStyle = selected) }
         persistSettings()
     }
 
