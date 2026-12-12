@@ -102,6 +102,7 @@ import com.viknikux.belltime.ui.onboarding.OnboardingViewModel
 import com.viknikux.belltime.ui.quickshift.QuickShiftScreen
 import com.viknikux.belltime.ui.quickshift.QuickShiftViewModel
 import com.viknikux.belltime.ui.settings.SettingsScreen
+import com.viknikux.belltime.ui.settings.NavigationBarSettingsScreen
 import com.viknikux.belltime.ui.settings.SettingsViewModel
 import com.viknikux.belltime.ui.settings.AboutScreen
 import com.viknikux.belltime.ui.settings.DeveloperModeScreen
@@ -125,6 +126,7 @@ private fun toNavKey(key: Any?): NavKey {
             "quickshift", "quick_shift", "quickshiftroute" -> QuickShiftRoute
             "shiftrotation", "rotation", "shiftrotationroute" -> ShiftRotationRoute
             "settings", "settingsroute" -> SettingsRoute
+            "navigationbarsettings", "navigation_bar_settings", "navbarsettings" -> NavigationBarSettingsRoute
             "about", "aboutroute" -> AboutRoute
             "developermode", "developermoderoute" -> DeveloperModeRoute
             "focus", "focustimer", "focustimerroute" -> FocusTimerRoute()
@@ -138,6 +140,7 @@ private fun toNavKey(key: Any?): NavKey {
                 str.contains("timetable") -> TimetableRoute
                 str.contains("quickshift") -> QuickShiftRoute
                 str.contains("shiftrotation") -> ShiftRotationRoute
+                str.contains("navigationbarsettings") || str.contains("navbarsettings") -> NavigationBarSettingsRoute
                 str.contains("settings") -> SettingsRoute
                 str.contains("about") -> AboutRoute
                 str.contains("developer") -> DeveloperModeRoute
@@ -157,10 +160,11 @@ private fun getRouteIndex(key: Any?): Int {
         is QuickShiftRoute -> 2
         is ShiftRotationRoute -> 3
         is SettingsRoute -> 4
-        is FocusTimerRoute -> 5
-        is StudyRoute -> 5
+        is NavigationBarSettingsRoute -> 40
         is AboutRoute -> 41
         is DeveloperModeRoute -> 42
+        is FocusTimerRoute -> 5
+        is StudyRoute -> 5
         is OnboardingRoute -> 6
         is BackupImportRoute -> 7
         else -> 0
@@ -212,10 +216,13 @@ fun BellTimeNavHost(
         )
     }
 
+    val settingsViewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory())
+    val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
+
     val density = LocalDensity.current
     val navBarHeightPx = with(density) { 100.dp.toPx() }
-    val isDocked = appSettings?.navigationBarMode == "DOCKED"
-    val disableAnimations = appSettings?.disableAnimations == true
+    val isDocked = settingsState.navigationBarMode == "DOCKED"
+    val disableAnimations = settingsState.disableAnimations
     // Blur is only attached to the bar when selected. Enable the legacy renderer too so the
     // explicit blur option remains a real backdrop blur on older supported Android versions.
     val hazeState = rememberHazeState(blurEnabled = true)
@@ -470,6 +477,13 @@ fun BellTimeNavHost(
                         )
                     }
 
+                    is NavigationBarSettingsRoute -> NavEntry(key) {
+                        NavigationBarSettingsScreen(
+                            viewModel = settingsViewModel,
+                            onNavigateBack = { backStack.removeLastOrNull() }
+                        )
+                    }
+
                     is AboutRoute -> NavEntry(key) {
                         AboutScreen(
                             onBack = { backStack.removeLastOrNull() },
@@ -539,13 +553,16 @@ fun BellTimeNavHost(
                     }
                 },
                 isDocked = isDocked,
-                disableAnimations = appSettings?.disableAnimations == true,
-                appearance = appSettings?.navigationBarAppearance ?: "TRANSPARENT",
-                hapticsEnabled = appSettings?.navigationBarHaptics != false,
-                pillOpacity = appSettings?.pillOpacity ?: 0.85f,
-                isPillBlurEnabled = appSettings?.isPillBlurEnabled != false,
-                pillStyle = appSettings?.pillStyle ?: "FLOATING",
-                blurRadius = appSettings?.blurRadius ?: 24.0f,
+                disableAnimations = settingsState.disableAnimations,
+                appearance = settingsState.navigationBarAppearance,
+                hapticsEnabled = settingsState.navigationBarHaptics,
+                hapticStrength = settingsState.hapticStrength,
+                pillOpacity = settingsState.pillOpacity,
+                isPillBlurEnabled = settingsState.isPillBlurEnabled,
+                pillStyle = settingsState.pillStyle,
+                navBarBackgroundColor = settingsState.navBarBackgroundColor,
+                navBarHighlighterColor = settingsState.navBarHighlighterColor,
+                blurRadius = settingsState.blurRadius,
                 hazeState = hazeState,
                 modifier = Modifier.align(Alignment.BottomCenter)
             )

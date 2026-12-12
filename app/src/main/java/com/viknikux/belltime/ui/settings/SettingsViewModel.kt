@@ -38,12 +38,15 @@ data class SettingsUiState(
     val disableAnimations: Boolean = false,
     val navigationBarAppearance: String = "TRANSPARENT",
     val navigationBarHaptics: Boolean = true,
+    val hapticStrength: String = "MEDIUM",
     val isGaussianBlurEnabled: Boolean = true,
     val blurRadius: Float = 24.0f,
     val isGlassmorphismEnabled: Boolean = true,
     val pillOpacity: Float = 0.85f,
     val isPillBlurEnabled: Boolean = true,
-    val pillStyle: String = "FLOATING",
+    val pillStyle: String = "PILL",
+    val navBarBackgroundColor: String = "SYSTEM",
+    val navBarHighlighterColor: String = "SYSTEM",
     val activeSchoolDays: Set<Int> = setOf(1, 2, 3, 4, 5),
     val reminderNotificationsEnabled: Boolean = true,
     val defaultReminderLeadMinutes: Int = 0,
@@ -85,6 +88,11 @@ class SettingsViewModel(
     private fun loadSettings() {
         viewModelScope.launch {
             val settings = settingsRepository.getSettingsSync() ?: AppSettings()
+            val normalizedPillStyle = when (settings.pillStyle.uppercase()) {
+                "SQUIRCLE", "ROUNDED" -> "SQUIRCLE"
+                "RECTANGLE", "COMPACT" -> "RECTANGLE"
+                else -> "PILL"
+            }
             _uiState.update {
                 it.copy(
                     accentColor = settings.accentColor,
@@ -99,12 +107,15 @@ class SettingsViewModel(
                     disableAnimations = settings.disableAnimations,
                     navigationBarAppearance = settings.navigationBarAppearance,
                     navigationBarHaptics = settings.navigationBarHaptics,
+                    hapticStrength = settings.hapticStrength,
                     isGaussianBlurEnabled = settings.isGaussianBlurEnabled,
                     blurRadius = settings.blurRadius,
                     isGlassmorphismEnabled = settings.isGlassmorphismEnabled,
                     pillOpacity = settings.pillOpacity,
                     isPillBlurEnabled = settings.isPillBlurEnabled,
-                    pillStyle = settings.pillStyle,
+                    pillStyle = normalizedPillStyle,
+                    navBarBackgroundColor = settings.navBarBackgroundColor,
+                    navBarHighlighterColor = settings.navBarHighlighterColor,
                     reminderNotificationsEnabled = settings.reminderNotificationsEnabled,
                     defaultReminderLeadMinutes = settings.defaultReminderLeadMinutes,
                     activeSchoolDays = settings.activeSchoolDays.split(',').mapNotNull { it.toIntOrNull() }.filter { it in 1..7 }.toSet()
@@ -226,12 +237,15 @@ class SettingsViewModel(
                 disableAnimations = state.disableAnimations,
                 navigationBarAppearance = state.navigationBarAppearance,
                 navigationBarHaptics = state.navigationBarHaptics,
+                hapticStrength = state.hapticStrength,
                 isGaussianBlurEnabled = state.isGaussianBlurEnabled,
                 blurRadius = state.blurRadius,
                 isGlassmorphismEnabled = state.isGlassmorphismEnabled,
                 pillOpacity = state.pillOpacity,
                 isPillBlurEnabled = state.isPillBlurEnabled,
                 pillStyle = state.pillStyle,
+                navBarBackgroundColor = state.navBarBackgroundColor,
+                navBarHighlighterColor = state.navBarHighlighterColor,
                 activeSchoolDays = state.activeSchoolDays.sorted().joinToString(","),
                 reminderNotificationsEnabled = state.reminderNotificationsEnabled,
                 defaultReminderLeadMinutes = state.defaultReminderLeadMinutes
@@ -300,13 +314,19 @@ class SettingsViewModel(
     }
 
     fun setNavigationBarAppearance(appearance: String) {
-        val selected = appearance.uppercase().takeIf { it in setOf("TRANSPARENT", "OPAQUE", "BLUR") } ?: "TRANSPARENT"
+        val selected = appearance.uppercase().takeIf { it in setOf("TRANSPARENT", "OPAQUE", "BLUR", "GLASSMORPHISM", "CUSTOM") } ?: "TRANSPARENT"
         _uiState.update { it.copy(navigationBarAppearance = selected) }
         persistSettings()
     }
 
     fun setNavigationBarHaptics(enabled: Boolean) {
         _uiState.update { it.copy(navigationBarHaptics = enabled) }
+        persistSettings()
+    }
+
+    fun setHapticStrength(strength: String) {
+        val selected = strength.uppercase().takeIf { it in setOf("LIGHT", "MEDIUM", "HEAVY") } ?: "MEDIUM"
+        _uiState.update { it.copy(hapticStrength = selected) }
         persistSettings()
     }
 
@@ -317,7 +337,7 @@ class SettingsViewModel(
 
     fun setBlurRadius(radius: Float, persist: Boolean = true) {
         _uiState.update { it.copy(blurRadius = radius) }
-        if (persist) persistSettings()
+        persistSettings()
     }
 
     fun setGlassmorphismEnabled(enabled: Boolean) {
@@ -327,7 +347,7 @@ class SettingsViewModel(
 
     fun setPillOpacity(opacity: Float, persist: Boolean = true) {
         _uiState.update { it.copy(pillOpacity = opacity) }
-        if (persist) persistSettings()
+        persistSettings()
     }
 
     fun setPillBlurEnabled(enabled: Boolean) {
@@ -336,8 +356,20 @@ class SettingsViewModel(
     }
 
     fun setPillStyle(style: String) {
-        val selected = style.uppercase().takeIf { it in setOf("FLOATING", "ROUNDED", "COMPACT") } ?: "FLOATING"
+        val selected = style.uppercase().takeIf { it in setOf("PILL", "SQUIRCLE", "RECTANGLE") } ?: "PILL"
         _uiState.update { it.copy(pillStyle = selected) }
+        persistSettings()
+    }
+
+    fun setNavBarBackgroundColor(color: String) {
+        val normalized = if (color.equals("SYSTEM", ignoreCase = true) || color.isBlank()) "SYSTEM" else color.trim()
+        _uiState.update { it.copy(navBarBackgroundColor = normalized) }
+        persistSettings()
+    }
+
+    fun setNavBarHighlighterColor(color: String) {
+        val normalized = if (color.equals("SYSTEM", ignoreCase = true) || color.isBlank()) "SYSTEM" else color.trim()
+        _uiState.update { it.copy(navBarHighlighterColor = normalized) }
         persistSettings()
     }
 

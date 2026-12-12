@@ -30,7 +30,7 @@ import java.util.concurrent.ConcurrentHashMap
         DailyUsageStat::class,
         FocusSessionHistory::class
     ],
-    version = 17,
+    version = 18,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -263,7 +263,26 @@ abstract class BellTimeDatabase : RoomDatabase() {
                     db.execSQL("ALTER TABLE app_settings ADD COLUMN isPillBlurEnabled INTEGER NOT NULL DEFAULT 1")
                 }
                 if ("pillStyle" !in columns) {
-                    db.execSQL("ALTER TABLE app_settings ADD COLUMN pillStyle TEXT NOT NULL DEFAULT 'FLOATING'")
+                    db.execSQL("ALTER TABLE app_settings ADD COLUMN pillStyle TEXT NOT NULL DEFAULT 'PILL'")
+                }
+            }
+        }
+
+        private val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val columns = mutableSetOf<String>()
+                db.query("PRAGMA table_info(`app_settings`)").use { cursor ->
+                    val nameColumn = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) if (nameColumn >= 0) columns += cursor.getString(nameColumn)
+                }
+                if ("hapticStrength" !in columns) {
+                    db.execSQL("ALTER TABLE app_settings ADD COLUMN hapticStrength TEXT NOT NULL DEFAULT 'MEDIUM'")
+                }
+                if ("navBarBackgroundColor" !in columns) {
+                    db.execSQL("ALTER TABLE app_settings ADD COLUMN navBarBackgroundColor TEXT NOT NULL DEFAULT 'SYSTEM'")
+                }
+                if ("navBarHighlighterColor" !in columns) {
+                    db.execSQL("ALTER TABLE app_settings ADD COLUMN navBarHighlighterColor TEXT NOT NULL DEFAULT 'SYSTEM'")
                 }
             }
         }
@@ -312,7 +331,7 @@ abstract class BellTimeDatabase : RoomDatabase() {
                 BellTimeDatabase::class.java,
                 dbName
             )
-                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17)
+                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18)
                 .build()
         }
 

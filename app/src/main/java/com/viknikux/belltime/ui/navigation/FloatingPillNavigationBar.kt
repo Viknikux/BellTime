@@ -48,18 +48,26 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import android.content.Context
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -153,24 +161,59 @@ private fun indexAt(geometry: TabGeometry, x: Float): Int {
     return geometry.widths.lastIndex
 }
 
+private fun parseHexColor(hex: String): Color {
+    return try {
+        val clean = hex.replace("#", "")
+        val colorInt = if (clean.length == 6) {
+            ("FF" + clean).toLong(16).toInt()
+        } else {
+            clean.toLong(16).toInt()
+        }
+        Color(colorInt)
+    } catch (e: Exception) {
+        Color(0xFF6750A4)
+    }
+}
+
+private fun performCustomHaptic(context: Context, haptic: HapticFeedback, strength: String) {
+    try {
+        val vibrator = context.getSystemService(Vibrator::class.java)
+        if (vibrator != null && vibrator.hasVibrator()) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val (duration, amplitude) = when (strength.uppercase()) {
+                    "LIGHT" -> 10L to 60
+                    "HEAVY" -> 35L to 255
+                    else -> 20L to 140
+                }
+                vibrator.vibrate(VibrationEffect.createOneShot(duration, amplitude))
+                return
+            }
+        }
+    } catch (_: Exception) {}
+    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+}
+
 /** Draws a live blur of the app content registered with the shared Haze state. */
 private fun Modifier.thenIfBackdropBlur(
     appearance: String,
     hazeState: HazeState?,
     surfaceColor: Color,
     blurRadiusDp: Dp = 24.dp,
-    isPillBlurEnabled: Boolean = true
+    shape: Shape = CircleShape
 ): Modifier {
-    if (appearance != "BLUR" || !isPillBlurEnabled) return this
-    val state = hazeState ?: return background(surfaceColor.copy(alpha = 0.88f))
-    return hazeEffect(
-        state = state,
-        style = HazeStyle(
-            blurRadius = blurRadiusDp,
-            backgroundColor = surfaceColor.copy(alpha = 0.34f),
-            tint = HazeTint(surfaceColor.copy(alpha = 0.18f))
+    val app = appearance.uppercase()
+    if (app != "BLUR" && app != "GLASSMORPHISM") return this
+    val state = hazeState ?: return background(surfaceColor.copy(alpha = 0.88f), shape)
+    return this
+        .clip(shape)
+        .hazeEffect(
+            state = state,
+            style = HazeStyle(
+                blurRadius = blurRadiusDp,
+                backgroundColor = surfaceColor.copy(alpha = if (app == "GLASSMORPHISM") 0.22f else 0.34f),
+                tint = HazeTint(surfaceColor.copy(alpha = if (app == "GLASSMORPHISM") 0.12f else 0.18f))
+            )
         )
-    )
 }
 
 @Composable
@@ -183,13 +226,17 @@ fun FloatingPillNavigationBar(
     disableAnimations: Boolean = false,
     appearance: String = "TRANSPARENT",
     hapticsEnabled: Boolean = true,
+    hapticStrength: String = "MEDIUM",
     pillOpacity: Float = 0.85f,
     isPillBlurEnabled: Boolean = true,
-    pillStyle: String = "FLOATING",
+    pillStyle: String = "PILL",
+    navBarBackgroundColor: String = "SYSTEM",
+    navBarHighlighterColor: String = "SYSTEM",
     blurRadius: Float = 24.0f,
     hazeState: HazeState? = null,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val density = LocalDensity.current
     val pillOffsetDp = with(density) { (-animatedNavBarOffset).toDp() }
 
@@ -198,6 +245,15 @@ fun FloatingPillNavigationBar(
     val imeBottomPx = WindowInsets.ime.getBottom(density)
     val imeBottomDp = with(density) { imeBottomPx.toDp() }
     val haptic = LocalHapticFeedback.current
+
+    val customBg = if (!navBarBackgroundColor.equals("SYSTEM", ignoreCase = true) && navBarBackgroundColor.isNotBlank()) {
+        parseHexColor(navBarBackgroundColor)
+    } else null
+    val customHighlighter = if (!navBarHighlighterColor.equals("SYSTEM", ignoreCase = true) && navBarHighlighterColor.isNotBlank()) {
+        parseHexColor(navBarHighlighterColor)
+    } else null
+
+    val baseSurface = customBg ?: MaterialTheme.colorScheme.surface
 
     val smartBottomPadding = when {
         imeBottomPx > 0 -> imeBottomDp + 12.dp
@@ -208,35 +264,58 @@ fun FloatingPillNavigationBar(
     }
 
     if (isDocked) {
-        val dockSelectionColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
-        val dockSurfaceColor = when (appearance) {
-            "OPAQUE" -> MaterialTheme.colorScheme.surface
-            "BLUR" -> MaterialTheme.colorScheme.surface.copy(alpha = 0.62f)
-            else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.84f)
+        val dockShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+        val dockSelectionColor = customHighlighter?.copy(alpha = 0.35f)
+            ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
+        val dockSurfaceColor = when (appearance.uppercase()) {
+            "OPAQUE" -> baseSurface
+            "BLUR" -> Color.Transparent
+            "GLASSMORPHISM" -> baseSurface.copy(alpha = 0.35f)
+            "CUSTOM" -> baseSurface.copy(alpha = pillOpacity.coerceIn(0.1f, 1.0f))
+            else -> baseSurface.copy(alpha = pillOpacity.coerceIn(0.1f, 1.0f)) // TRANSPARENT
         }
         val dockBottomPadding = if (imeBottomPx > 0) imeBottomDp else navBarBottomDp
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .background(if (appearance == "BLUR") Color.Transparent else dockSurfaceColor)
+                .background(if (appearance.uppercase() == "BLUR") Color.Transparent else dockSurfaceColor)
                 .padding(bottom = dockBottomPadding),
             contentAlignment = Alignment.BottomCenter
         ) {
             Surface(
-                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
-                color = if (appearance == "BLUR") Color.Transparent else dockSurfaceColor,
+                shape = dockShape,
+                color = if (appearance.uppercase() == "BLUR") Color.Transparent else dockSurfaceColor,
                 tonalElevation = 0.dp,
                 shadowElevation = 0.dp,
-                modifier = Modifier.fillMaxWidth().thenIfBackdropBlur(appearance, hazeState, dockSurfaceColor, blurRadius.dp, isPillBlurEnabled)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .thenIfBackdropBlur(appearance, hazeState, baseSurface, blurRadius.dp, dockShape)
+                    .then(
+                        if (appearance.uppercase() == "GLASSMORPHISM") {
+                            Modifier.border(
+                                width = 1.2.dp,
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.50f),
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.15f)
+                                    )
+                                ),
+                                shape = dockShape
+                            )
+                        } else Modifier
+                    )
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().height(DOCKED_NAV_BAR_HEIGHT_DP.dp).padding(horizontal = 8.dp, vertical = 5.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(DOCKED_NAV_BAR_HEIGHT_DP.dp)
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     bottomNavItems.forEach { item ->
                         val selected = isNavItemSelected(item, currentKey)
-                        val contentColor = if (selected) Color(0xFFF5F3FA) else Color(0xFF92919D)
+                        val contentColor = if (selected) MaterialTheme.colorScheme.primary else Color(0xFF92919D)
                         Column(
                             modifier = Modifier
                                 .weight(1f)
@@ -247,7 +326,7 @@ fun FloatingPillNavigationBar(
                                     interactionSource = remember { MutableInteractionSource() }
                                 ) {
                                     if (!selected) {
-                                        if (hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        if (hapticsEnabled) performCustomHaptic(context, haptic, hapticStrength)
                                         onTabSelected(item.route)
                                     }
                                 }
@@ -355,10 +434,27 @@ fun FloatingPillNavigationBar(
             }
         }
 
-        val containerShape = when (pillStyle) {
-            "ROUNDED" -> RoundedCornerShape(20.dp)
-            "COMPACT" -> RoundedCornerShape(12.dp)
-            else -> CircleShape
+        val containerShape: Shape = when (pillStyle.uppercase()) {
+            "SQUIRCLE", "ROUNDED" -> RoundedCornerShape(16.dp)
+            "RECTANGLE", "COMPACT" -> RoundedCornerShape(0.dp)
+            else -> CircleShape // PILL
+        }
+
+        val highlighterShape: Shape = when (pillStyle.uppercase()) {
+            "SQUIRCLE", "ROUNDED" -> RoundedCornerShape(12.dp)
+            "RECTANGLE", "COMPACT" -> RoundedCornerShape(0.dp)
+            else -> CircleShape // PILL
+        }
+
+        val highlighterColor: Color = customHighlighter
+            ?: MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f)
+
+        val floatingSurfaceColor = when (appearance.uppercase()) {
+            "OPAQUE" -> baseSurface
+            "BLUR" -> Color.Transparent
+            "GLASSMORPHISM" -> baseSurface.copy(alpha = 0.35f)
+            "CUSTOM" -> baseSurface.copy(alpha = pillOpacity.coerceIn(0.1f, 1.0f))
+            else -> baseSurface.copy(alpha = pillOpacity.coerceIn(0.1f, 1.0f)) // TRANSPARENT
         }
 
         Box(
@@ -368,22 +464,33 @@ fun FloatingPillNavigationBar(
         ) {
             // Dock background
             Surface(
-                shape = if (isDocked) RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp) else containerShape,
-                color = when (appearance) {
-                    "OPAQUE" -> MaterialTheme.colorScheme.surface
-                    "BLUR" -> Color.Transparent
-                    else -> MaterialTheme.colorScheme.surface.copy(alpha = pillOpacity.coerceIn(0.1f, 1.0f))
-                },
-                tonalElevation = if (isDocked) 2.dp else 6.dp,
-                shadowElevation = if (isDocked) 0.dp else 10.dp,
+                shape = containerShape,
+                color = floatingSurfaceColor,
+                tonalElevation = 6.dp,
+                shadowElevation = 10.dp,
                 modifier = Modifier
                     .fillMaxSize()
-                    .thenIfBackdropBlur(appearance, hazeState, MaterialTheme.colorScheme.surface, blurRadius.dp, isPillBlurEnabled)
-                    .then(if (isDocked) Modifier else Modifier.border(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                        shape = containerShape
-                    ))
+                    .thenIfBackdropBlur(appearance, hazeState, baseSurface, blurRadius.dp, containerShape)
+                    .then(
+                        if (appearance.uppercase() == "GLASSMORPHISM") {
+                            Modifier.border(
+                                width = 1.2.dp,
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.60f),
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f)
+                                    )
+                                ),
+                                shape = containerShape
+                            )
+                        } else {
+                            Modifier.border(
+                                width = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                shape = containerShape
+                            )
+                        }
+                    )
             ) {}
 
             BoxWithConstraints(
@@ -422,8 +529,8 @@ fun FloatingPillNavigationBar(
                 val extraHPx = with(density) { grabExtraH.coerceAtLeast(0.dp).toPx() }
                 val extraVPx = with(density) { grabExtraV.coerceAtLeast(0.dp).toPx() }
                 Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f),
+                    shape = highlighterShape,
+                    color = highlighterColor,
                     tonalElevation = 2.dp,
                     shadowElevation = pillShadow,
                     modifier = Modifier
@@ -454,7 +561,7 @@ fun FloatingPillNavigationBar(
                                 val maxLeft = { (latestTotal - dragWidth).coerceAtLeast(0f) }
                                 previewIndex = indexAt(latestGeometry, dragLeft + dragWidth / 2f)
                                 isGrabbed = true
-                                if (hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                if (hapticsEnabled) performCustomHaptic(context, haptic, hapticStrength)
                                 scope.launch { dragBlend.snapTo(1f) }
 
                                 fun moveBy(dx: Float) {
@@ -462,7 +569,7 @@ fun FloatingPillNavigationBar(
                                     val idx = indexAt(latestGeometry, dragLeft + dragWidth / 2f)
                                     if (idx != previewIndex) {
                                         previewIndex = idx
-                                        if (hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        if (hapticsEnabled) performCustomHaptic(context, haptic, hapticStrength)
                                     }
                                 }
 

@@ -85,3 +85,6 @@ footer a{color:var(--muted)}footer a:hover{color:var(--primary)}
 .spec.wide dt{color:var(--on-pc)}.spec.wide dd{color:var(--on-pc)}
 @media(max-width:860px){.specs{grid-template-columns:1fr 1fr}.spec.wide{grid-column:span 2}}
 @media(max-width:600px){.specs{grid-template-columns:1fr}.spec.wide{grid-column:auto}}
+/* announcement banner */
+.announce{display:flex;align-items:center;justify-content:center;gap:10px;padding:10px 16px;background:var(--primary);color:var(--on-primary);font:600 .95rem Inter,sans-serif;text-align:center}
+.announce svg{width:18px;height:18px;fill:currentColor;flex:none}

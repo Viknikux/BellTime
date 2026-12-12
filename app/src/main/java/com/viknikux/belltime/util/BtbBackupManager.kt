@@ -407,12 +407,15 @@ object BtbBackupManager {
                     put("navigationBarMode", savedSettings.navigationBarMode)
                     put("navigationBarAppearance", savedSettings.navigationBarAppearance)
                     put("navigationBarHaptics", savedSettings.navigationBarHaptics)
+                    put("hapticStrength", savedSettings.hapticStrength)
                     put("isGaussianBlurEnabled", savedSettings.isGaussianBlurEnabled)
                     put("blurRadius", savedSettings.blurRadius.toDouble())
                     put("isGlassmorphismEnabled", savedSettings.isGlassmorphismEnabled)
                     put("pillOpacity", savedSettings.pillOpacity.toDouble())
                     put("isPillBlurEnabled", savedSettings.isPillBlurEnabled)
                     put("pillStyle", savedSettings.pillStyle)
+                    put("navBarBackgroundColor", savedSettings.navBarBackgroundColor)
+                    put("navBarHighlighterColor", savedSettings.navBarHighlighterColor)
                     put("disableAnimations", savedSettings.disableAnimations)
                     put("activeSchoolDays", savedSettings.activeSchoolDays)
                     put("focusMinutes", savedSettings.focusMinutes)
@@ -684,12 +687,15 @@ object BtbBackupManager {
                 navigationBarMode = setObj.optString("navigationBarMode", "FLOATING"),
                 navigationBarAppearance = setObj.optString("navigationBarAppearance", "TRANSPARENT"),
                 navigationBarHaptics = setObj.optBoolean("navigationBarHaptics", true),
+                hapticStrength = setObj.optString("hapticStrength", "MEDIUM"),
                 isGaussianBlurEnabled = setObj.optBoolean("isGaussianBlurEnabled", true),
                 blurRadius = setObj.optDouble("blurRadius", 24.0).toFloat(),
                 isGlassmorphismEnabled = setObj.optBoolean("isGlassmorphismEnabled", true),
                 pillOpacity = setObj.optDouble("pillOpacity", 0.85).toFloat(),
                 isPillBlurEnabled = setObj.optBoolean("isPillBlurEnabled", true),
-                pillStyle = setObj.optString("pillStyle", "FLOATING"),
+                pillStyle = setObj.optString("pillStyle", "PILL"),
+                navBarBackgroundColor = setObj.optString("navBarBackgroundColor", "SYSTEM"),
+                navBarHighlighterColor = setObj.optString("navBarHighlighterColor", "SYSTEM"),
                 disableAnimations = setObj.optBoolean("disableAnimations", false),
                 activeSchoolDays = setObj.optString("activeSchoolDays", "1,2,3,4,5"),
                 focusMinutes = setObj.optInt("focusMinutes", 25),

@@ -147,7 +147,10 @@ fun DashboardScreen(
                     LiveGlanceCard(
                         periodState = state.periodState,
                         onNavigateToOnboarding = onNavigateToOnboarding,
-                        nonSchoolStatus = state.nonSchoolDayStatus
+                        nonSchoolStatus = state.nonSchoolDayStatus,
+                        pendingReminders = state.todaysReminders,
+                        onToggleReminderCompletion = onToggleReminderCompletion,
+                        onStartReminderFocus = onStartReminderFocus
                     )
                 }
             }
@@ -165,8 +168,9 @@ fun DashboardScreen(
 
             if (state.todaysReminders.isNotEmpty()) {
                 item {
+                    val isNonSchoolOrOffHours = state.nonSchoolDayStatus != null || state.periodState is PeriodState.OffHours
                     Text(
-                        text = "Reminders for today:",
+                        text = if (isNonSchoolOrOffHours) "Pending Reminders:" else "Reminders for today:",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -315,6 +319,9 @@ fun LiveGlanceCard(
     periodState: PeriodState,
     onNavigateToOnboarding: () -> Unit,
     nonSchoolStatus: NonSchoolDayStatus? = null,
+    pendingReminders: List<DashboardReminderItem> = emptyList(),
+    onToggleReminderCompletion: (Reminder) -> Unit = {},
+    onStartReminderFocus: (Reminder) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val containerColor by animateColorAsState(
@@ -349,7 +356,13 @@ fun LiveGlanceCard(
                 }
 
                 is PeriodState.OffHours -> {
-                    OffHoursGlanceContent(offHours = periodState, nonSchoolStatus = nonSchoolStatus)
+                    OffHoursGlanceContent(
+                        offHours = periodState,
+                        nonSchoolStatus = nonSchoolStatus,
+                        pendingReminders = pendingReminders,
+                        onToggleReminderCompletion = onToggleReminderCompletion,
+                        onStartReminderFocus = onStartReminderFocus
+                    )
                 }
 
                 is PeriodState.NoScheduleConfigured -> {
@@ -379,7 +392,12 @@ fun LiveGlanceCard(
                         isBeforeSchool = true,
                         minutesUntilStart = periodState.minutesUntilStart
                     )
-                    OffHoursGlanceContent(offHours = converted)
+                    OffHoursGlanceContent(
+                        offHours = converted,
+                        pendingReminders = pendingReminders,
+                        onToggleReminderCompletion = onToggleReminderCompletion,
+                        onStartReminderFocus = onStartReminderFocus
+                    )
                 }
 
                 is PeriodState.AfterSchool -> {
@@ -388,11 +406,21 @@ fun LiveGlanceCard(
                         nextSchoolDaySubject = periodState.lastSubject?.name,
                         isBeforeSchool = false
                     )
-                    OffHoursGlanceContent(offHours = converted)
+                    OffHoursGlanceContent(
+                        offHours = converted,
+                        pendingReminders = pendingReminders,
+                        onToggleReminderCompletion = onToggleReminderCompletion,
+                        onStartReminderFocus = onStartReminderFocus
+                    )
                 }
 
                 is PeriodState.OffDay -> {
-                    OffHoursGlanceContent(offHours = PeriodState.OffHours(null, "No upcoming school day"))
+                    OffHoursGlanceContent(
+                        offHours = PeriodState.OffHours(null, "No upcoming school day"),
+                        pendingReminders = pendingReminders,
+                        onToggleReminderCompletion = onToggleReminderCompletion,
+                        onStartReminderFocus = onStartReminderFocus
+                    )
                 }
             }
         }
@@ -674,35 +702,130 @@ private fun InBreakGlanceContent(inBreak: PeriodState.InBreak) {
 }
 
 @Composable
-private fun OffHoursGlanceContent(offHours: PeriodState.OffHours, nonSchoolStatus: NonSchoolDayStatus? = null) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            text = when {
-                nonSchoolStatus != null -> nonSchoolStatus.title
-                offHours.isBeforeSchool -> "School Starts Soon"
-                else -> "Not in school"
-            },
-            style = MaterialTheme.typography.headlineLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
+private fun OffHoursGlanceContent(
+    offHours: PeriodState.OffHours,
+    nonSchoolStatus: NonSchoolDayStatus? = null,
+    pendingReminders: List<DashboardReminderItem> = emptyList(),
+    onToggleReminderCompletion: (Reminder) -> Unit = {},
+    onStartReminderFocus: (Reminder) -> Unit = {}
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = when {
+                    nonSchoolStatus != null -> nonSchoolStatus.title
+                    offHours.isBeforeSchool -> "School Starts Soon"
+                    else -> "Not in school"
+                },
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
 
-        val desc = when {
-            !nonSchoolStatus?.note.isNullOrBlank() -> "${nonSchoolStatus.note} · Next school day: ${offHours.schoolStartTomorrowTime ?: "No upcoming school day"}"
-            nonSchoolStatus != null -> "Next school day: ${offHours.schoolStartTomorrowTime ?: "No upcoming school day"}"
-            offHours.isBeforeSchool && offHours.schoolStartTomorrowTime != null ->
-                "First class starts at ${offHours.schoolStartTomorrowTime}"
-            offHours.isBeforeSchool -> "No class time is configured for today."
-            offHours.schoolStartTomorrowTime != null ->
-                "Next school day: ${offHours.schoolStartTomorrowTime}"
-            else -> "No upcoming school day is configured."
+            val desc = when {
+                !nonSchoolStatus?.note.isNullOrBlank() -> "${nonSchoolStatus.note} · Next school day: ${offHours.schoolStartTomorrowTime ?: "No upcoming school day"}"
+                nonSchoolStatus != null -> "Next school day: ${offHours.schoolStartTomorrowTime ?: "No upcoming school day"}"
+                offHours.isBeforeSchool && offHours.schoolStartTomorrowTime != null ->
+                    "First class starts at ${offHours.schoolStartTomorrowTime}"
+                offHours.isBeforeSchool -> "No class time is configured for today."
+                offHours.schoolStartTomorrowTime != null ->
+                    "Next school day: ${offHours.schoolStartTomorrowTime}"
+                else -> "No upcoming school day is configured."
+            }
+
+            Text(
+                text = desc,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
-        Text(
-            text = desc,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        if (pendingReminders.isNotEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Pending Reminders (${pendingReminders.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    pendingReminders.take(5).forEach { reminderItem ->
+                        val reminder = reminderItem.reminder
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onToggleReminderCompletion(reminder) }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Checkbox(
+                                    checked = reminder.isCompleted,
+                                    onCheckedChange = { onToggleReminderCompletion(reminder) },
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = reminder.title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (reminder.note.isNotBlank()) {
+                                        Text(
+                                            text = reminder.note,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                if (reminderItem.classPeriodNumber != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer
+                                    ) {
+                                        Text(
+                                            text = "P${reminderItem.classPeriodNumber}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (pendingReminders.size > 5) {
+                        Text(
+                            text = "+ ${pendingReminders.size - 5} more pending reminders",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

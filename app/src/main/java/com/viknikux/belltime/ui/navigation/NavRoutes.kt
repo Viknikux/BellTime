@@ -22,6 +22,9 @@ data object ShiftRotationRoute : NavKey
 data object SettingsRoute : NavKey
 
 @Serializable
+data object NavigationBarSettingsRoute : NavKey
+
+@Serializable
 data object AboutRoute : NavKey
 
 @Serializable
