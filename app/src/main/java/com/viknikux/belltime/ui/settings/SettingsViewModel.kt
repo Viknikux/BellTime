@@ -47,9 +47,16 @@ data class SettingsUiState(
     val pillStyle: String = "PILL",
     val navBarBackgroundColor: String = "SYSTEM",
     val navBarHighlighterColor: String = "SYSTEM",
+    val navBarHighlighterOpacity: Float = 0.85f,
+    val isNavBarHighlighterBlurEnabled: Boolean = false,
     val activeSchoolDays: Set<Int> = setOf(1, 2, 3, 4, 5),
     val reminderNotificationsEnabled: Boolean = true,
     val defaultReminderLeadMinutes: Int = 0,
+    val winterBreakStartIso: String = "",
+    val winterBreakEndIso: String = "",
+    val summerBreakStartIso: String = "",
+    val summerBreakEndIso: String = "",
+    val permanentHolidays: String = "",
     val hasDndPermission: Boolean = false,
     val profiles: List<ScheduleProfile> = emptyList(),
     val periodConfigs: List<PeriodConfig> = emptyList(),
@@ -93,6 +100,13 @@ class SettingsViewModel(
                 "RECTANGLE", "COMPACT" -> "RECTANGLE"
                 else -> "PILL"
             }
+            val normalizedBarMode = if (settings.navigationBarMode == "DOCKED") "DOCKED" else "FLOATING"
+            val storedAppearance = settings.navigationBarAppearance.uppercase()
+            val normalizedAppearance = if (normalizedBarMode == "DOCKED" && storedAppearance == "GLASSMORPHISM") {
+                "BLUR"
+            } else {
+                storedAppearance
+            }
             _uiState.update {
                 it.copy(
                     accentColor = settings.accentColor,
@@ -103,23 +117,33 @@ class SettingsViewModel(
                     opacityWidget = settings.opacityWidget,
                     offHoursWidgetMode = settings.offHoursWidgetMode,
                     widgetBackgroundColor = settings.widgetBackgroundColor,
-                    navigationBarMode = settings.navigationBarMode,
+                    navigationBarMode = normalizedBarMode,
                     disableAnimations = settings.disableAnimations,
-                    navigationBarAppearance = settings.navigationBarAppearance,
+                    navigationBarAppearance = normalizedAppearance,
                     navigationBarHaptics = settings.navigationBarHaptics,
                     hapticStrength = settings.hapticStrength,
                     isGaussianBlurEnabled = settings.isGaussianBlurEnabled,
-                    blurRadius = settings.blurRadius,
+                    blurRadius = settings.blurRadius.takeIf(Float::isFinite)?.coerceIn(4f, 48f) ?: 24f,
                     isGlassmorphismEnabled = settings.isGlassmorphismEnabled,
-                    pillOpacity = settings.pillOpacity,
+                    pillOpacity = settings.pillOpacity.takeIf(Float::isFinite)?.coerceIn(0.1f, 1f) ?: 0.85f,
                     isPillBlurEnabled = settings.isPillBlurEnabled,
                     pillStyle = normalizedPillStyle,
                     navBarBackgroundColor = settings.navBarBackgroundColor,
                     navBarHighlighterColor = settings.navBarHighlighterColor,
+                    navBarHighlighterOpacity = settings.navBarHighlighterOpacity.coerceIn(0.1f, 1f),
+                    isNavBarHighlighterBlurEnabled = settings.isNavBarHighlighterBlurEnabled,
                     reminderNotificationsEnabled = settings.reminderNotificationsEnabled,
                     defaultReminderLeadMinutes = settings.defaultReminderLeadMinutes,
+                    winterBreakStartIso = settings.winterBreakStartIso,
+                    winterBreakEndIso = settings.winterBreakEndIso,
+                    summerBreakStartIso = settings.summerBreakStartIso,
+                    summerBreakEndIso = settings.summerBreakEndIso,
+                    permanentHolidays = settings.permanentHolidays,
                     activeSchoolDays = settings.activeSchoolDays.split(',').mapNotNull { it.toIntOrNull() }.filter { it in 1..7 }.toSet()
                 )
+            }
+            if (normalizedAppearance != storedAppearance || normalizedBarMode != settings.navigationBarMode) {
+                persistCurrentSettings()
             }
         }
     }
@@ -246,13 +270,35 @@ class SettingsViewModel(
                 pillStyle = state.pillStyle,
                 navBarBackgroundColor = state.navBarBackgroundColor,
                 navBarHighlighterColor = state.navBarHighlighterColor,
+                navBarHighlighterOpacity = state.navBarHighlighterOpacity,
+                isNavBarHighlighterBlurEnabled = state.isNavBarHighlighterBlurEnabled,
                 activeSchoolDays = state.activeSchoolDays.sorted().joinToString(","),
                 reminderNotificationsEnabled = state.reminderNotificationsEnabled,
-                defaultReminderLeadMinutes = state.defaultReminderLeadMinutes
+                defaultReminderLeadMinutes = state.defaultReminderLeadMinutes,
+                winterBreakStartIso = state.winterBreakStartIso,
+                winterBreakEndIso = state.winterBreakEndIso,
+                summerBreakStartIso = state.summerBreakStartIso,
+                summerBreakEndIso = state.summerBreakEndIso,
+                permanentHolidays = state.permanentHolidays
             )
             settingsRepository.saveSettings(settings)
         }
         GlanceUpdateReceiver.enqueueUpdate(BellTimeApplication.instance)
+    }
+
+    fun setWinterBreak(startIso: String, endIso: String) {
+        _uiState.update { it.copy(winterBreakStartIso = startIso, winterBreakEndIso = endIso) }
+        persistSettings()
+    }
+
+    fun setSummerBreak(startIso: String, endIso: String) {
+        _uiState.update { it.copy(summerBreakStartIso = startIso, summerBreakEndIso = endIso) }
+        persistSettings()
+    }
+
+    fun setPermanentHolidays(holidays: String) {
+        _uiState.update { it.copy(permanentHolidays = holidays) }
+        persistSettings()
     }
 
     fun checkDndPermission(context: Context) {
@@ -304,7 +350,15 @@ class SettingsViewModel(
     }
 
     fun setNavigationBarMode(mode: String) {
-        _uiState.update { it.copy(navigationBarMode = if (mode == "DOCKED") "DOCKED" else "FLOATING") }
+        val normalizedMode = if (mode == "DOCKED") "DOCKED" else "FLOATING"
+        _uiState.update { current ->
+            current.copy(
+                navigationBarMode = normalizedMode,
+                navigationBarAppearance = if (normalizedMode == "DOCKED" && current.navigationBarAppearance == "GLASSMORPHISM") {
+                    "BLUR"
+                } else current.navigationBarAppearance
+            )
+        }
         persistSettings()
     }
 
@@ -314,7 +368,8 @@ class SettingsViewModel(
     }
 
     fun setNavigationBarAppearance(appearance: String) {
-        val selected = appearance.uppercase().takeIf { it in setOf("TRANSPARENT", "OPAQUE", "BLUR", "GLASSMORPHISM", "CUSTOM") } ?: "TRANSPARENT"
+        val requested = appearance.uppercase().takeIf { it in setOf("TRANSPARENT", "OPAQUE", "BLUR", "GLASSMORPHISM", "CUSTOM") } ?: "TRANSPARENT"
+        val selected = if (_uiState.value.navigationBarMode == "DOCKED" && requested == "GLASSMORPHISM") "BLUR" else requested
         _uiState.update { it.copy(navigationBarAppearance = selected) }
         persistSettings()
     }
@@ -336,8 +391,8 @@ class SettingsViewModel(
     }
 
     fun setBlurRadius(radius: Float, persist: Boolean = true) {
-        _uiState.update { it.copy(blurRadius = radius) }
-        persistSettings()
+        _uiState.update { it.copy(blurRadius = radius.takeIf(Float::isFinite)?.coerceIn(4f, 48f) ?: 24f) }
+        if (persist) persistSettings()
     }
 
     fun setGlassmorphismEnabled(enabled: Boolean) {
@@ -346,8 +401,8 @@ class SettingsViewModel(
     }
 
     fun setPillOpacity(opacity: Float, persist: Boolean = true) {
-        _uiState.update { it.copy(pillOpacity = opacity) }
-        persistSettings()
+        _uiState.update { it.copy(pillOpacity = opacity.takeIf(Float::isFinite)?.coerceIn(0.1f, 1f) ?: 0.85f) }
+        if (persist) persistSettings()
     }
 
     fun setPillBlurEnabled(enabled: Boolean) {
@@ -370,6 +425,17 @@ class SettingsViewModel(
     fun setNavBarHighlighterColor(color: String) {
         val normalized = if (color.equals("SYSTEM", ignoreCase = true) || color.isBlank()) "SYSTEM" else color.trim()
         _uiState.update { it.copy(navBarHighlighterColor = normalized) }
+        persistSettings()
+    }
+
+    fun setNavBarHighlighterOpacity(opacity: Float, persist: Boolean = true) {
+        val safeOpacity = opacity.takeIf(Float::isFinite)?.coerceIn(0.1f, 1f) ?: 0.85f
+        _uiState.update { it.copy(navBarHighlighterOpacity = safeOpacity) }
+        if (persist) persistSettings()
+    }
+
+    fun setNavBarHighlighterBlurEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(isNavBarHighlighterBlurEnabled = enabled) }
         persistSettings()
     }
 

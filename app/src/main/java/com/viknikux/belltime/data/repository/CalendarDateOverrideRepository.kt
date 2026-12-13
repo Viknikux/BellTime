@@ -9,5 +9,7 @@ class CalendarDateOverrideRepository(private val dao: CalendarDateOverrideDao) {
     fun observeForDate(dateIso: String): Flow<CalendarDateOverride?> = dao.observeForDate(dateIso)
     suspend fun getForDate(dateIso: String): CalendarDateOverride? = dao.getForDate(dateIso)
     suspend fun save(value: CalendarDateOverride) = dao.save(value)
+    suspend fun saveAll(values: List<CalendarDateOverride>) = dao.saveAll(values)
     suspend fun delete(dateIso: String) = dao.delete(dateIso)
+    suspend fun deleteAll(dateIsos: List<String>) = dao.deleteAll(dateIsos)
 }

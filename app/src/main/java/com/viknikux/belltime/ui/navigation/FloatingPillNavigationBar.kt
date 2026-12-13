@@ -40,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -49,6 +50,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -57,9 +62,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -70,6 +79,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -84,7 +96,11 @@ import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.math.roundToInt
 
 internal const val DOCKED_NAV_BAR_HEIGHT_DP = 76
@@ -193,6 +209,115 @@ private fun performCustomHaptic(context: Context, haptic: HapticFeedback, streng
     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
 }
 
+@Composable
+private fun rememberGyroHighlightPhase(active: Boolean): Float {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val phase = remember { mutableFloatStateOf(0.18f) }
+
+    DisposableEffect(context, lifecycleOwner, active) {
+        if (!active) {
+            phase.floatValue = 0.18f
+            onDispose { }
+        } else {
+            val manager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+            val sensor = manager?.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
+                ?: manager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+                ?: manager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+            if (manager == null || sensor == null) {
+                onDispose { }
+            } else {
+                var registered = false
+                val listener = object : SensorEventListener {
+                    override fun onSensorChanged(event: SensorEvent) {
+                        val angle = if (event.sensor.type == Sensor.TYPE_ACCELEROMETER) {
+                            val x = event.values.getOrElse(0) { 0f }
+                            val y = event.values.getOrElse(1) { 0f }
+                            val z = event.values.getOrElse(2) { 9.81f }
+                            atan2(x, sqrt(y * y + z * z)) + atan2(y, z) * 0.45f
+                        } else {
+                            val matrix = FloatArray(9)
+                            val orientation = FloatArray(3)
+                            SensorManager.getRotationMatrixFromVector(matrix, event.values)
+                            SensorManager.getOrientation(matrix, orientation)
+                            orientation[2] + orientation[1] * 0.55f + orientation[0] * 0.18f
+                        }
+                        val raw = ((angle / (2f * Math.PI.toFloat()) + 0.5f) % 1f + 1f) % 1f
+                        val previous = phase.floatValue
+                        var delta = raw - previous
+                        if (delta > 0.5f) delta -= 1f
+                        if (delta < -0.5f) delta += 1f
+                        phase.floatValue = (previous + delta * 0.22f + 1f) % 1f
+                    }
+
+                    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+                }
+
+                fun startListening() {
+                    if (!registered) {
+                        registered = manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
+                    }
+                }
+
+                fun stopListening() {
+                    if (registered) {
+                        manager.unregisterListener(listener)
+                        registered = false
+                    }
+                }
+
+                val observer = LifecycleEventObserver { _, event ->
+                    when (event) {
+                        Lifecycle.Event.ON_START -> startListening()
+                        Lifecycle.Event.ON_STOP -> stopListening()
+                        else -> Unit
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) startListening()
+                onDispose {
+                    lifecycleOwner.lifecycle.removeObserver(observer)
+                    stopListening()
+                }
+            }
+        }
+    }
+    return phase.floatValue
+}
+
+private fun Modifier.gyroGlassHighlight(shape: Shape, phase: Float, accent: Color): Modifier = drawWithCache {
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val path = Path().apply {
+        when (outline) {
+            is Outline.Generic -> addPath(outline.path)
+            is Outline.Rounded -> addRoundRect(outline.roundRect)
+            is Outline.Rectangle -> addRect(outline.rect)
+        }
+    }
+    val safePhase = (phase % 1f + 1f) % 1f
+    val stops = Array(33) { index ->
+        val position = index / 32f
+        val rawDistance = abs(position - safePhase)
+        val distance = minOf(rawDistance, 1f - rawDistance)
+        val intensity = (1f - distance / 0.17f).coerceIn(0f, 1f)
+        val low = accent.copy(alpha = 0.16f)
+        val high = Color.White.copy(alpha = 0.92f)
+        val color = Color(
+            red = low.red + (high.red - low.red) * intensity,
+            green = low.green + (high.green - low.green) * intensity,
+            blue = low.blue + (high.blue - low.blue) * intensity,
+            alpha = low.alpha + (high.alpha - low.alpha) * intensity
+        )
+        position to color
+    }
+    val brush = Brush.sweepGradient(*stops)
+    val stroke = Stroke(width = 1.6.dp.toPx())
+    onDrawWithContent {
+        drawContent()
+        drawPath(path = path, brush = brush, style = stroke)
+    }
+}
+
 /** Draws a live blur of the app content registered with the shared Haze state. */
 private fun Modifier.thenIfBackdropBlur(
     appearance: String,
@@ -232,6 +357,8 @@ fun FloatingPillNavigationBar(
     pillStyle: String = "PILL",
     navBarBackgroundColor: String = "SYSTEM",
     navBarHighlighterColor: String = "SYSTEM",
+    navBarHighlighterOpacity: Float = 0.85f,
+    isNavBarHighlighterBlurEnabled: Boolean = false,
     blurRadius: Float = 24.0f,
     hazeState: HazeState? = null,
     modifier: Modifier = Modifier
@@ -254,6 +381,16 @@ fun FloatingPillNavigationBar(
     } else null
 
     val baseSurface = customBg ?: MaterialTheme.colorScheme.surface
+    val safePillOpacity = pillOpacity.takeIf(Float::isFinite)?.coerceIn(0.1f, 1f) ?: 0.85f
+    val safeHighlighterOpacity = navBarHighlighterOpacity.takeIf(Float::isFinite)?.coerceIn(0.1f, 1f) ?: 0.85f
+    val safeBlurRadius = blurRadius.takeIf(Float::isFinite)?.coerceIn(4f, 48f) ?: 24f
+    val effectiveAppearance = if (isDocked && appearance.equals("GLASSMORPHISM", ignoreCase = true)) {
+        "BLUR"
+    } else {
+        appearance.uppercase()
+    }
+    val glassmorphismActive = effectiveAppearance == "GLASSMORPHISM"
+    val gyroHighlightPhase = rememberGyroHighlightPhase(glassmorphismActive)
 
     val smartBottomPadding = when {
         imeBottomPx > 0 -> imeBottomDp + 12.dp
@@ -265,33 +402,33 @@ fun FloatingPillNavigationBar(
 
     if (isDocked) {
         val dockShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
-        val dockSelectionColor = customHighlighter?.copy(alpha = 0.35f)
-            ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
-        val dockSurfaceColor = when (appearance.uppercase()) {
+        val dockSelectionColor = (customHighlighter ?: MaterialTheme.colorScheme.primaryContainer)
+            .copy(alpha = safeHighlighterOpacity)
+        val dockSurfaceColor = when (effectiveAppearance) {
             "OPAQUE" -> baseSurface
             "BLUR" -> Color.Transparent
             "GLASSMORPHISM" -> baseSurface.copy(alpha = 0.35f)
-            "CUSTOM" -> baseSurface.copy(alpha = pillOpacity.coerceIn(0.1f, 1.0f))
-            else -> baseSurface.copy(alpha = pillOpacity.coerceIn(0.1f, 1.0f)) // TRANSPARENT
+            "CUSTOM" -> baseSurface.copy(alpha = safePillOpacity)
+            else -> baseSurface.copy(alpha = safePillOpacity) // TRANSPARENT
         }
         val dockBottomPadding = if (imeBottomPx > 0) imeBottomDp else navBarBottomDp
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .background(if (appearance.uppercase() == "BLUR") Color.Transparent else dockSurfaceColor)
+                .background(if (effectiveAppearance == "BLUR") Color.Transparent else dockSurfaceColor)
                 .padding(bottom = dockBottomPadding),
             contentAlignment = Alignment.BottomCenter
         ) {
             Surface(
                 shape = dockShape,
-                color = if (appearance.uppercase() == "BLUR") Color.Transparent else dockSurfaceColor,
+                color = if (effectiveAppearance == "BLUR") Color.Transparent else dockSurfaceColor,
                 tonalElevation = 0.dp,
                 shadowElevation = 0.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .thenIfBackdropBlur(appearance, hazeState, baseSurface, blurRadius.dp, dockShape)
+                    .thenIfBackdropBlur(effectiveAppearance, hazeState, baseSurface, safeBlurRadius.dp, dockShape)
                     .then(
-                        if (appearance.uppercase() == "GLASSMORPHISM") {
+                        if (effectiveAppearance == "GLASSMORPHISM") {
                             Modifier.border(
                                 width = 1.2.dp,
                                 brush = Brush.verticalGradient(
@@ -339,6 +476,13 @@ fun FloatingPillNavigationBar(
                                     .height(30.dp)
                                     .wrapContentWidth()
                                     .clip(CircleShape)
+                                    .thenIfBackdropBlur(
+                                        if (selected && isNavBarHighlighterBlurEnabled) "BLUR" else "TRANSPARENT",
+                                        hazeState,
+                                        customHighlighter ?: MaterialTheme.colorScheme.primaryContainer,
+                                        safeBlurRadius.dp,
+                                        CircleShape
+                                    )
                                     .background(if (selected) dockSelectionColor else Color.Transparent)
                                     .padding(horizontal = 13.dp),
                                 contentAlignment = Alignment.Center
@@ -446,15 +590,15 @@ fun FloatingPillNavigationBar(
             else -> CircleShape // PILL
         }
 
-        val highlighterColor: Color = customHighlighter
-            ?: MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f)
+        val highlighterColor: Color = (customHighlighter ?: MaterialTheme.colorScheme.primaryContainer)
+            .copy(alpha = safeHighlighterOpacity)
 
-        val floatingSurfaceColor = when (appearance.uppercase()) {
+        val floatingSurfaceColor = when (effectiveAppearance) {
             "OPAQUE" -> baseSurface
             "BLUR" -> Color.Transparent
             "GLASSMORPHISM" -> baseSurface.copy(alpha = 0.35f)
-            "CUSTOM" -> baseSurface.copy(alpha = pillOpacity.coerceIn(0.1f, 1.0f))
-            else -> baseSurface.copy(alpha = pillOpacity.coerceIn(0.1f, 1.0f)) // TRANSPARENT
+            "CUSTOM" -> baseSurface.copy(alpha = safePillOpacity)
+            else -> baseSurface.copy(alpha = safePillOpacity) // TRANSPARENT
         }
 
         Box(
@@ -470,18 +614,13 @@ fun FloatingPillNavigationBar(
                 shadowElevation = 10.dp,
                 modifier = Modifier
                     .fillMaxSize()
-                    .thenIfBackdropBlur(appearance, hazeState, baseSurface, blurRadius.dp, containerShape)
+                    .thenIfBackdropBlur(effectiveAppearance, hazeState, baseSurface, safeBlurRadius.dp, containerShape)
                     .then(
-                        if (appearance.uppercase() == "GLASSMORPHISM") {
-                            Modifier.border(
-                                width = 1.2.dp,
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.White.copy(alpha = 0.60f),
-                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f)
-                                    )
-                                ),
-                                shape = containerShape
+                        if (effectiveAppearance == "GLASSMORPHISM") {
+                            Modifier.gyroGlassHighlight(
+                                shape = containerShape,
+                                phase = gyroHighlightPhase,
+                                accent = MaterialTheme.colorScheme.primary
                             )
                         } else {
                             Modifier.border(
@@ -542,6 +681,13 @@ fun FloatingPillNavigationBar(
                         }
                         .width(with(density) { (displayedWidth + extraHPx * 2).toDp() })
                         .height(innerHeight + grabExtraV.coerceAtLeast(0.dp) * 2)
+                        .thenIfBackdropBlur(
+                            if (isNavBarHighlighterBlurEnabled) "BLUR" else "TRANSPARENT",
+                            hazeState,
+                            customHighlighter ?: MaterialTheme.colorScheme.primaryContainer,
+                            safeBlurRadius.dp,
+                            highlighterShape
+                        )
                 ) {}
 
                 // ── Tabs + gesture layer ────────────────────────────────────────────────────
@@ -647,7 +793,7 @@ fun FloatingPillNavigationBar(
                                 ) {
                                     targetIndex = index
                                     previewIndex = index
-                                    if (hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    if (hapticsEnabled) performCustomHaptic(context, haptic, hapticStrength)
                                     if (currentKey != item.route) onTabSelected(item.route)
                                 },
                             contentAlignment = Alignment.Center

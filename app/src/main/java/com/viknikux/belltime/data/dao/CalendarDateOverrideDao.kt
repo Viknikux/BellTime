@@ -24,8 +24,14 @@ interface CalendarDateOverrideDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun save(value: CalendarDateOverride)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveAll(values: List<CalendarDateOverride>)
+
     @Query("DELETE FROM calendar_date_overrides WHERE dateIso = :dateIso")
     suspend fun delete(dateIso: String)
+
+    @Query("DELETE FROM calendar_date_overrides WHERE dateIso IN (:dateIsos)")
+    suspend fun deleteAll(dateIsos: List<String>)
 
     @Query("DELETE FROM calendar_date_overrides")
     suspend fun clearAll()

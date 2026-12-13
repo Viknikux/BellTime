@@ -30,7 +30,7 @@ import java.util.concurrent.ConcurrentHashMap
         DailyUsageStat::class,
         FocusSessionHistory::class
     ],
-    version = 18,
+    version = 20,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -287,6 +287,47 @@ abstract class BellTimeDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val columns = mutableSetOf<String>()
+                db.query("PRAGMA table_info(`app_settings`)").use { cursor ->
+                    val nameColumn = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) if (nameColumn >= 0) columns += cursor.getString(nameColumn)
+                }
+                if ("navBarHighlighterOpacity" !in columns) {
+                    db.execSQL("ALTER TABLE app_settings ADD COLUMN navBarHighlighterOpacity REAL NOT NULL DEFAULT 0.85")
+                }
+                if ("isNavBarHighlighterBlurEnabled" !in columns) {
+                    db.execSQL("ALTER TABLE app_settings ADD COLUMN isNavBarHighlighterBlurEnabled INTEGER NOT NULL DEFAULT 0")
+                }
+            }
+        }
+
+        private val MIGRATION_19_20 = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val columns = mutableSetOf<String>()
+                db.query("PRAGMA table_info(`app_settings`)").use { cursor ->
+                    val nameColumn = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) if (nameColumn >= 0) columns += cursor.getString(nameColumn)
+                }
+                if ("winterBreakStartIso" !in columns) {
+                    db.execSQL("ALTER TABLE app_settings ADD COLUMN winterBreakStartIso TEXT NOT NULL DEFAULT ''")
+                }
+                if ("winterBreakEndIso" !in columns) {
+                    db.execSQL("ALTER TABLE app_settings ADD COLUMN winterBreakEndIso TEXT NOT NULL DEFAULT ''")
+                }
+                if ("summerBreakStartIso" !in columns) {
+                    db.execSQL("ALTER TABLE app_settings ADD COLUMN summerBreakStartIso TEXT NOT NULL DEFAULT ''")
+                }
+                if ("summerBreakEndIso" !in columns) {
+                    db.execSQL("ALTER TABLE app_settings ADD COLUMN summerBreakEndIso TEXT NOT NULL DEFAULT ''")
+                }
+                if ("permanentHolidays" !in columns) {
+                    db.execSQL("ALTER TABLE app_settings ADD COLUMN permanentHolidays TEXT NOT NULL DEFAULT ''")
+                }
+            }
+        }
+
         fun getDatabase(context: Context): BellTimeDatabase {
             val appContext = context.applicationContext ?: context
             return synchronized(this) {
@@ -331,7 +372,7 @@ abstract class BellTimeDatabase : RoomDatabase() {
                 BellTimeDatabase::class.java,
                 dbName
             )
-                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18)
+                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20)
                 .build()
         }
 

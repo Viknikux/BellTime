@@ -2,8 +2,18 @@ package com.viknikux.belltime.ui.study
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,23 +29,24 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBackIosNew
 import androidx.compose.material.icons.rounded.ArrowForwardIos
+import androidx.compose.material.icons.rounded.BeachAccess
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -47,7 +58,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,9 +67,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import com.viknikux.belltime.BellTimeApplication
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,23 +74,26 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.viknikux.belltime.BellTimeApplication
+import com.viknikux.belltime.data.entity.AppSettings
 import com.viknikux.belltime.data.entity.CalendarDateOverride
 import com.viknikux.belltime.data.entity.Reminder
 import com.viknikux.belltime.data.entity.ReminderType
 import com.viknikux.belltime.data.entity.Subject
 import com.viknikux.belltime.ui.focus.FocusTimerScreen
+import com.viknikux.belltime.ui.settings.PermanentHolidayItem
 import com.viknikux.belltime.util.DeveloperClock
 import com.viknikux.belltime.util.ReminderScheduleResolver
 import com.viknikux.belltime.util.ShiftRotationEngine
 import com.viknikux.belltime.util.TimeUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
@@ -109,38 +120,75 @@ fun StudyScreen(
     var selectedDate by remember { mutableStateOf(simulatedToday) }
     var overrideDialog by remember { mutableStateOf(false) }
 
-    // Focus mode needs the same full-height canvas as its direct Glance entry point.
-    // Present it as the selected Study destination instead of nesting its Scaffold
-    // and TopAppBar inside the smaller Reminders/Calendar content column.
-    if (section == "FOCUS") {
-        FocusTimerScreen(
-            initialReminderId = initialReminderId,
-            onBack = { section = "REMINDERS" },
-            modifier = modifier.fillMaxSize()
-        )
-        return
-    }
-
     Scaffold(modifier = modifier.fillMaxSize()) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp, vertical = 10.dp),
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text("Study", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("REMINDERS" to "Reminders", "CALENDAR" to "Calendar", "FOCUS" to "Focus").forEach { (key, label) ->
-                    FilterChip(selected = section == key, onClick = { section = key }, label = { Text(label) })
+
+            // Segmented pill top tab selector
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val tabs = listOf("REMINDERS" to "Reminders", "CALENDAR" to "Calendar", "FOCUS" to "Focus")
+                    tabs.forEach { (key, label) ->
+                        val selected = section == key
+                        val backgroundColor by animateColorAsState(
+                            targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                            label = "tabBg_$key"
+                        )
+                        val contentColor by animateColorAsState(
+                            targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            label = "tabFg_$key"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(CircleShape)
+                                .background(backgroundColor)
+                                .clickable { section = key }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = contentColor
+                            )
+                        }
+                    }
                 }
             }
 
             when (section) {
+                "FOCUS" -> {
+                    FocusTimerScreen(
+                        initialReminderId = initialReminderId,
+                        onBack = { section = "REMINDERS" },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
                 "CALENDAR" -> StudyCalendarPage(
                     reminders = state.reminders,
                     overrides = state.dateOverrides,
+                    settings = state.settings,
                     month = month,
                     selectedDate = selectedDate,
                     activeSchoolDays = state.settings.activeSchoolDays.split(',').mapNotNull(String::toIntOrNull).toSet(),
-                    onMonthChange = { month = month.plusMonths(it.toLong()) },
+                    onMonthChange = { delta -> month = month.plusMonths(delta.toLong()) },
                     onDateSelected = { selectedDate = it },
                     onAddReminder = { showReminderEditor = true; editingReminder = null },
                     onEditReminder = { editingReminder = it; showReminderEditor = true },
@@ -148,6 +196,9 @@ fun StudyScreen(
                     onDeleteReminder = viewModel::deleteReminder,
                     onFocusReminder = onStartReminderFocus,
                     onEditOverride = { overrideDialog = true },
+                    onMarkDays = { dates, kind ->
+                        viewModel.saveDateOverrides(dates.map { it.toString() }.toSet(), kind)
+                    },
                     modifier = Modifier.weight(1f)
                 )
                 else -> {
@@ -253,10 +304,12 @@ private fun StudyReminderCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun StudyCalendarPage(
     reminders: List<Reminder>,
     overrides: List<CalendarDateOverride>,
+    settings: AppSettings,
     month: YearMonth,
     selectedDate: LocalDate,
     activeSchoolDays: Set<Int>,
@@ -268,50 +321,209 @@ private fun StudyCalendarPage(
     onDeleteReminder: (Reminder) -> Unit,
     onFocusReminder: (Long?) -> Unit,
     onEditOverride: () -> Unit,
+    onMarkDays: (Set<LocalDate>, String?) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val activeReminders = remember(reminders) { reminders.filter { !it.isCompleted } }
     val overrideMap = overrides.associateBy { it.dateIso }
-    val firstOffset = month.atDay(1).dayOfWeek.value - 1
-    val cells = (0 until 42).map { index -> month.atDay(1).minusDays(firstOffset.toLong()).plusDays(index.toLong()) }
-    val selectedReminders = reminders.filter { millis ->
+    val today = remember { InstantDate(DeveloperClock.nowMillis()) }
+
+    var isMultiSelectMode by remember { mutableStateOf(false) }
+    var selectedDates by remember { mutableStateOf(setOf<LocalDate>()) }
+
+    val permanentHolidays = remember(settings.permanentHolidays) {
+        PermanentHolidayItem.parseList(settings.permanentHolidays)
+    }
+
+    val selectedReminders = activeReminders.filter { millis ->
         InstantDate(millis.dueDateMillis) == selectedDate
     }.sortedBy { it.dueDateMillis }
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val monthText = remember(month) { month.format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())) }
+
+        // Contextual Multi-Select Bar
+        if (isMultiSelectMode) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "${selectedDates.size} day(s) selected",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        IconButton(onClick = {
+                            isMultiSelectMode = false
+                            selectedDates = emptySet()
+                        }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Cancel selection", tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                onMarkDays(selectedDates, "HOLIDAY")
+                                isMultiSelectMode = false
+                                selectedDates = emptySet()
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Holiday")
+                        }
+                        Button(
+                            onClick = {
+                                onMarkDays(selectedDates, "ABSENT")
+                                isMultiSelectMode = false
+                                selectedDates = emptySet()
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Absent")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                onMarkDays(selectedDates, null)
+                                isMultiSelectMode = false
+                                selectedDates = emptySet()
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Clear")
+                        }
+                    }
+                }
+            }
+        }
+
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             IconButton(onClick = { onMonthChange(-1) }) { Icon(Icons.Rounded.ArrowBackIosNew, contentDescription = "Previous month") }
             Text(monthText, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             IconButton(onClick = { onMonthChange(1) }) { Icon(Icons.Rounded.ArrowForwardIos, contentDescription = "Next month") }
         }
+
         Row(Modifier.fillMaxWidth()) {
             StudyDayNames.map { it.take(1) }.forEach { Text(it, Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        cells.chunked(7).forEach { week ->
-            Row(Modifier.fillMaxWidth()) {
-                week.forEach { date ->
-                    val dayReminders = reminders.count { InstantDate(it.dueDateMillis) == date }
-                    val exception = overrideMap[date.toString()]
-                    val isOff = date.dayOfWeek.value !in activeSchoolDays
-                    val background = when {
-                        exception?.kind == "HOLIDAY" -> MaterialTheme.colorScheme.errorContainer
-                        exception?.kind == "ABSENT" -> MaterialTheme.colorScheme.tertiaryContainer
-                        dayReminders > 0 -> MaterialTheme.colorScheme.primaryContainer
-                        else -> Color.Transparent
-                    }
-                    Column(
-                        Modifier.weight(1f).padding(2.dp).height(48.dp).clip(RoundedCornerShape(12.dp))
-                            .background(background).clickable { onDateSelected(date) }.padding(4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(date.dayOfMonth.toString(), style = MaterialTheme.typography.bodySmall, fontWeight = if (date == selectedDate) FontWeight.Black else FontWeight.Normal, color = if (date.month == month.month) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f))
-                        val marker = when (exception?.kind) {
-                            "HOLIDAY" -> "H"
-                            "ABSENT" -> "A"
-                            else -> if (dayReminders > 0) dayReminders.toString() else if (isOff && date.month == month.month) "·" else ""
+
+        // Directional Month Transition Animation
+        AnimatedContent(
+            targetState = month,
+            transitionSpec = {
+                if (targetState > initialState) {
+                    (slideInHorizontally { width -> width } + fadeIn()).togetherWith(
+                        slideOutHorizontally { width -> -width } + fadeOut()
+                    )
+                } else {
+                    (slideInHorizontally { width -> -width } + fadeIn()).togetherWith(
+                        slideOutHorizontally { width -> width } + fadeOut()
+                    )
+                }
+            },
+            label = "CalendarMonthTransition"
+        ) { currentMonth ->
+            val monthFirstOffset = currentMonth.atDay(1).dayOfWeek.value - 1
+            val monthCells = (0 until 42).map { index -> currentMonth.atDay(1).minusDays(monthFirstOffset.toLong()).plusDays(index.toLong()) }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                monthCells.chunked(7).forEach { week ->
+                    Row(Modifier.fillMaxWidth()) {
+                        week.forEach { date ->
+                            val dayReminders = activeReminders.count { InstantDate(it.dueDateMillis) == date }
+                            val exception = overrideMap[date.toString()]
+                            val isOff = date.dayOfWeek.value !in activeSchoolDays
+                            val dateIsoStr = date.toString()
+                            val mmDd = String.format(Locale.US, "%02d-%02d", date.monthValue, date.dayOfMonth)
+
+                            val isPermanentHoliday = permanentHolidays.any { it.monthDay == mmDd }
+                            val isWinterBreak = settings.winterBreakStartIso.isNotBlank() && settings.winterBreakEndIso.isNotBlank() && dateIsoStr in settings.winterBreakStartIso..settings.winterBreakEndIso
+                            val isSummerBreak = settings.summerBreakStartIso.isNotBlank() && settings.summerBreakEndIso.isNotBlank() && dateIsoStr in settings.summerBreakStartIso..settings.summerBreakEndIso
+
+                            val isHoliday = exception?.kind == "HOLIDAY" || isPermanentHoliday || isWinterBreak || isSummerBreak
+                            val isAbsent = exception?.kind == "ABSENT"
+                            val isToday = date == today
+                            val isSelectedInSingle = !isMultiSelectMode && date == selectedDate
+                            val isSelectedInMulti = isMultiSelectMode && date in selectedDates
+
+                            val background = when {
+                                isSelectedInMulti -> MaterialTheme.colorScheme.primaryContainer
+                                isHoliday -> MaterialTheme.colorScheme.errorContainer
+                                isAbsent -> MaterialTheme.colorScheme.tertiaryContainer
+                                dayReminders > 0 -> MaterialTheme.colorScheme.secondaryContainer
+                                else -> Color.Transparent
+                            }
+
+                            val borderModifier = when {
+                                isSelectedInMulti -> Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
+                                isToday -> Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
+                                isSelectedInSingle -> Modifier.border(1.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+                                else -> Modifier
+                            }
+
+                            Column(
+                                Modifier
+                                    .weight(1f)
+                                    .padding(2.dp)
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .then(borderModifier)
+                                    .background(background)
+                                    .combinedClickable(
+                                        onClick = {
+                                            if (isMultiSelectMode) {
+                                                selectedDates = if (date in selectedDates) selectedDates - date else selectedDates + date
+                                                if (selectedDates.isEmpty()) isMultiSelectMode = false
+                                            } else {
+                                                onDateSelected(date)
+                                            }
+                                        },
+                                        onLongClick = {
+                                            isMultiSelectMode = true
+                                            selectedDates = selectedDates + date
+                                        }
+                                    )
+                                    .padding(4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Text(
+                                    date.dayOfMonth.toString(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = if (isToday || isSelectedInSingle || isSelectedInMulti) FontWeight.Black else FontWeight.Normal,
+                                    color = if (date.month == currentMonth.month) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                )
+                                val marker = when {
+                                    isHoliday -> "H"
+                                    isAbsent -> "A"
+                                    dayReminders > 0 -> dayReminders.toString()
+                                    isOff && date.month == currentMonth.month -> "·"
+                                    else -> ""
+                                }
+                                if (marker.isNotEmpty()) {
+                                    Text(
+                                        marker,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isHoliday || isAbsent) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
                         }
-                        if (marker.isNotEmpty()) Text(marker, style = MaterialTheme.typography.labelSmall, color = if (exception != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
                     }
                 }
             }
@@ -772,13 +984,6 @@ private fun ReminderEditorDialog(
             }
         }
     )
-}
-
-private fun leadValueFor(totalMinutes: Int): Pair<String, String> = when {
-    totalMinutes >= 10_080 && totalMinutes % 10_080 == 0 -> (totalMinutes / 10_080).toString() to "weeks"
-    totalMinutes >= 1_440 && totalMinutes % 1_440 == 0 -> (totalMinutes / 1_440).toString() to "days"
-    totalMinutes >= 60 && totalMinutes % 60 == 0 -> (totalMinutes / 60).toString() to "hours"
-    else -> totalMinutes.coerceAtLeast(0).toString() to "minutes"
 }
 
 private fun formatLead(minutes: Int): String = when {

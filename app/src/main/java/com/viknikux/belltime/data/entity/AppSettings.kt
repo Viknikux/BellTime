@@ -29,6 +29,8 @@ data class AppSettings(
     @ColumnInfo(defaultValue = "'PILL'") val pillStyle: String = "PILL", // PILL, SQUIRCLE, RECTANGLE
     @ColumnInfo(defaultValue = "'SYSTEM'") val navBarBackgroundColor: String = "SYSTEM",
     @ColumnInfo(defaultValue = "'SYSTEM'") val navBarHighlighterColor: String = "SYSTEM",
+    @ColumnInfo(defaultValue = "0.85") val navBarHighlighterOpacity: Float = 0.85f,
+    @ColumnInfo(defaultValue = "0") val isNavBarHighlighterBlurEnabled: Boolean = false,
     @ColumnInfo(defaultValue = "'1,2,3,4,5'") val activeSchoolDays: String = "1,2,3,4,5", // ISO day numbers: Monday=1 ... Sunday=7
     @ColumnInfo(defaultValue = "25") val focusMinutes: Int = 25,
     @ColumnInfo(defaultValue = "5") val shortBreakMinutes: Int = 5,
@@ -41,5 +43,10 @@ data class AppSettings(
     @ColumnInfo(defaultValue = "'DEFAULT'") val focusAlertTone: String = "DEFAULT",
     @ColumnInfo(defaultValue = "1") val reminderNotificationsEnabled: Boolean = true,
     @ColumnInfo(defaultValue = "0") val defaultReminderLeadMinutes: Int = 0,
-    @ColumnInfo(defaultValue = "0") val onboardingCompleted: Boolean = false
+    @ColumnInfo(defaultValue = "0") val onboardingCompleted: Boolean = false,
+    @ColumnInfo(defaultValue = "''") val winterBreakStartIso: String = "",
+    @ColumnInfo(defaultValue = "''") val winterBreakEndIso: String = "",
+    @ColumnInfo(defaultValue = "''") val summerBreakStartIso: String = "",
+    @ColumnInfo(defaultValue = "''") val summerBreakEndIso: String = "",
+    @ColumnInfo(defaultValue = "''") val permanentHolidays: String = ""
 )

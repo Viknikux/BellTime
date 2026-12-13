@@ -25,6 +25,9 @@ data object SettingsRoute : NavKey
 data object NavigationBarSettingsRoute : NavKey
 
 @Serializable
+data object AcademicSettingsRoute : NavKey
+
+@Serializable
 data object AboutRoute : NavKey
 
 @Serializable

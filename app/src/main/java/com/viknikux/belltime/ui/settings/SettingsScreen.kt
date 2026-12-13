@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SupervisedUserCircle
@@ -126,6 +127,7 @@ fun SettingsScreen(
     onNavigateToAbout: () -> Unit = {},
     onNavigateToDeveloperMode: () -> Unit = {},
     onNavigateToShiftRotation: () -> Unit = {},
+    onNavigateToAcademicSettings: () -> Unit = {},
     onSettingsPageChanged: () -> Unit = {},
     initialPage: String? = null,
     viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory()),
@@ -411,6 +413,12 @@ fun SettingsScreen(
                     description = "Choose widget appearance and notification automation behavior.",
                     icon = Icons.Rounded.Widgets,
                     onClick = { selectedSettingsPage = "NOTIFICATION_WIDGET" }
+                )
+                SettingsDestinationCard(
+                    title = "Academic & Schedule Management",
+                    description = "Break date boundaries, permanent holidays, and year rollover schedule import.",
+                    icon = Icons.Rounded.School,
+                    onClick = onNavigateToAcademicSettings
                 )
                 SettingsDestinationCard(
                     title = "Shift Rotation Setup",

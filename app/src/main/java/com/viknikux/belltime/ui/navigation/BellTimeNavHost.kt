@@ -103,6 +103,7 @@ import com.viknikux.belltime.ui.quickshift.QuickShiftScreen
 import com.viknikux.belltime.ui.quickshift.QuickShiftViewModel
 import com.viknikux.belltime.ui.settings.SettingsScreen
 import com.viknikux.belltime.ui.settings.NavigationBarSettingsScreen
+import com.viknikux.belltime.ui.settings.AcademicSettingsScreen
 import com.viknikux.belltime.ui.settings.SettingsViewModel
 import com.viknikux.belltime.ui.settings.AboutScreen
 import com.viknikux.belltime.ui.settings.DeveloperModeScreen
@@ -127,6 +128,7 @@ private fun toNavKey(key: Any?): NavKey {
             "shiftrotation", "rotation", "shiftrotationroute" -> ShiftRotationRoute
             "settings", "settingsroute" -> SettingsRoute
             "navigationbarsettings", "navigation_bar_settings", "navbarsettings" -> NavigationBarSettingsRoute
+            "academicsettings", "academic_settings", "academicsettingsroute" -> AcademicSettingsRoute
             "about", "aboutroute" -> AboutRoute
             "developermode", "developermoderoute" -> DeveloperModeRoute
             "focus", "focustimer", "focustimerroute" -> FocusTimerRoute()
@@ -141,6 +143,7 @@ private fun toNavKey(key: Any?): NavKey {
                 str.contains("quickshift") -> QuickShiftRoute
                 str.contains("shiftrotation") -> ShiftRotationRoute
                 str.contains("navigationbarsettings") || str.contains("navbarsettings") -> NavigationBarSettingsRoute
+                str.contains("academic") -> AcademicSettingsRoute
                 str.contains("settings") -> SettingsRoute
                 str.contains("about") -> AboutRoute
                 str.contains("developer") -> DeveloperModeRoute
@@ -161,6 +164,7 @@ private fun getRouteIndex(key: Any?): Int {
         is ShiftRotationRoute -> 3
         is SettingsRoute -> 4
         is NavigationBarSettingsRoute -> 40
+        is AcademicSettingsRoute -> 43
         is AboutRoute -> 41
         is DeveloperModeRoute -> 42
         is FocusTimerRoute -> 5
@@ -473,6 +477,7 @@ fun BellTimeNavHost(
                             onNavigateToAbout = { backStack.add(AboutRoute) },
                             onNavigateToDeveloperMode = { backStack.add(DeveloperModeRoute) },
                             onNavigateToShiftRotation = { backStack.add(ShiftRotationRoute) },
+                            onNavigateToAcademicSettings = { backStack.add(AcademicSettingsRoute) },
                             onSettingsPageChanged = { navBarOffset = 0f }
                         )
                     }
@@ -481,6 +486,13 @@ fun BellTimeNavHost(
                         NavigationBarSettingsScreen(
                             viewModel = settingsViewModel,
                             onNavigateBack = { backStack.removeLastOrNull() }
+                        )
+                    }
+
+                    is AcademicSettingsRoute -> NavEntry(key) {
+                        AcademicSettingsScreen(
+                            onNavigateBack = { backStack.removeLastOrNull() },
+                            viewModel = settingsViewModel
                         )
                     }
 
@@ -562,6 +574,8 @@ fun BellTimeNavHost(
                 pillStyle = settingsState.pillStyle,
                 navBarBackgroundColor = settingsState.navBarBackgroundColor,
                 navBarHighlighterColor = settingsState.navBarHighlighterColor,
+                navBarHighlighterOpacity = settingsState.navBarHighlighterOpacity,
+                isNavBarHighlighterBlurEnabled = settingsState.isNavBarHighlighterBlurEnabled,
                 blurRadius = settingsState.blurRadius,
                 hazeState = hazeState,
                 modifier = Modifier.align(Alignment.BottomCenter)

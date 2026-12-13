@@ -71,6 +71,20 @@ class StudyViewModel(
         }
     }
 
+    fun saveDateOverrides(dateIsos: Set<String>, kind: String?, note: String = "") {
+        viewModelScope.launch {
+            if (kind == null) {
+                dateOverrideRepository.deleteAll(dateIsos.toList())
+            } else {
+                val overrides = dateIsos.map { dateIso ->
+                    CalendarDateOverride(dateIso, kind, note.trim())
+                }
+                dateOverrideRepository.saveAll(overrides)
+            }
+            refreshGlanceWidget()
+        }
+    }
+
     private fun refreshGlanceWidget() {
         GlanceUpdateReceiver.enqueueUpdate(BellTimeApplication.instance)
     }

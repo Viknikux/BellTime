@@ -104,6 +104,73 @@ object BtbBackupManager {
         }
     }
 
+    suspend fun importScheduleOnly(context: Context, uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val jsonStr = context.contentResolver.openInputStream(uri)?.use { isStream ->
+                isStream.bufferedReader(Charsets.UTF_8).readText()
+            } ?: error("Failed to open input stream for import")
+
+            val app = BellTimeApplication.instance
+            val db = app.database
+            val activeProfile = app.profilesDatabase.scheduleProfileDao().getActiveProfileSync()
+
+            val normalized = jsonStr.removePrefix("\uFEFF").trimStart()
+            if (normalized.contains("\"fileType\"") && normalized.contains("\"BellTimeBackup\"")) {
+                val root = JSONObject(normalized)
+                root.put("sections", JSONObject().apply {
+                    put("shift", true)
+                    put("schedule", true)
+                    put("personalData", false)
+                    put("settings", false)
+                })
+                restoreBackupFromJsonString(root.toString(), db, activeProfile?.id)
+            } else {
+                val parsed = AiScheduleParser.parseScheduleJson(normalized)
+                val remindersToPreserve = db.reminderDao().getAllRemindersSync()
+                val subjectNamesBeforeImport = db.subjectDao().getAllSubjectsSync().associate { it.id to it.name }
+
+                db.withTransaction {
+                    db.scheduleDao().clearAllScheduleItems()
+                    db.periodConfigDao().clearAllPeriodConfigs()
+                    db.subjectDao().clearAllSubjects()
+
+                    val nameToNewIdMap = mutableMapOf<String, Long>()
+                    parsed.subjects.forEach { subject ->
+                        val savedId = db.subjectDao().insertSubject(subject.copy(id = 0L))
+                        nameToNewIdMap[subject.name.trim().lowercase()] = savedId
+                    }
+
+                    if (parsed.periodConfigs.isNotEmpty()) {
+                        val mappedConfigs = parsed.periodConfigs.map {
+                            it.copy(id = 0L, profileId = activeProfile?.id ?: 1L)
+                        }
+                        db.periodConfigDao().insertPeriodConfigs(mappedConfigs)
+                    }
+
+                    val mappedScheduleItems = parsed.scheduleItems.map { item ->
+                        val mappedSubId = nameToNewIdMap[item.subjectId.toString()]
+                            ?: parsed.subjects.firstOrNull { it.id == item.subjectId }?.name?.trim()?.lowercase()?.let(nameToNewIdMap::get)
+                            ?: item.subjectId
+                        item.copy(id = 0L, profileId = activeProfile?.id ?: 1L, subjectId = mappedSubId)
+                    }
+                    if (mappedScheduleItems.isNotEmpty()) {
+                        db.scheduleDao().insertScheduleItems(mappedScheduleItems)
+                    }
+
+                    if (remindersToPreserve.isNotEmpty()) {
+                        val preserved = remindersToPreserve.map { reminder ->
+                            val oldSubjectName = reminder.subjectId?.let(subjectNamesBeforeImport::get)
+                            val newSubjectId = oldSubjectName?.trim()?.lowercase()?.let(nameToNewIdMap::get)
+                            reminder.copy(subjectId = newSubjectId)
+                        }
+                        db.reminderDao().insertReminders(preserved)
+                    }
+                }
+            }
+            GlanceUpdateReceiver.enqueueUpdate(app)
+        }
+    }
+
     /** Copies and validates a VIEWed backup while Android's temporary read grant is still active. */
     suspend fun cacheIncomingBackup(context: Context, uri: Uri): Result<CachedIncomingBackup> =
         withContext(Dispatchers.IO) {
@@ -416,6 +483,8 @@ object BtbBackupManager {
                     put("pillStyle", savedSettings.pillStyle)
                     put("navBarBackgroundColor", savedSettings.navBarBackgroundColor)
                     put("navBarHighlighterColor", savedSettings.navBarHighlighterColor)
+                    put("navBarHighlighterOpacity", savedSettings.navBarHighlighterOpacity.toDouble())
+                    put("isNavBarHighlighterBlurEnabled", savedSettings.isNavBarHighlighterBlurEnabled)
                     put("disableAnimations", savedSettings.disableAnimations)
                     put("activeSchoolDays", savedSettings.activeSchoolDays)
                     put("focusMinutes", savedSettings.focusMinutes)
@@ -430,6 +499,11 @@ object BtbBackupManager {
                     put("reminderNotificationsEnabled", savedSettings.reminderNotificationsEnabled)
                     put("defaultReminderLeadMinutes", savedSettings.defaultReminderLeadMinutes)
                     put("onboardingCompleted", savedSettings.onboardingCompleted)
+                    put("winterBreakStartIso", savedSettings.winterBreakStartIso)
+                    put("winterBreakEndIso", savedSettings.winterBreakEndIso)
+                    put("summerBreakStartIso", savedSettings.summerBreakStartIso)
+                    put("summerBreakEndIso", savedSettings.summerBreakEndIso)
+                    put("permanentHolidays", savedSettings.permanentHolidays)
                 }
                 put("developerModeEnabled", developerBackup.developerModeEnabled)
                 put("developerModeUnlocked", developerBackup.developerModeUnlocked)
@@ -696,6 +770,8 @@ object BtbBackupManager {
                 pillStyle = setObj.optString("pillStyle", "PILL"),
                 navBarBackgroundColor = setObj.optString("navBarBackgroundColor", "SYSTEM"),
                 navBarHighlighterColor = setObj.optString("navBarHighlighterColor", "SYSTEM"),
+                navBarHighlighterOpacity = setObj.optDouble("navBarHighlighterOpacity", 0.85).toFloat().coerceIn(0.1f, 1f),
+                isNavBarHighlighterBlurEnabled = setObj.optBoolean("isNavBarHighlighterBlurEnabled", false),
                 disableAnimations = setObj.optBoolean("disableAnimations", false),
                 activeSchoolDays = setObj.optString("activeSchoolDays", "1,2,3,4,5"),
                 focusMinutes = setObj.optInt("focusMinutes", 25),
@@ -709,7 +785,12 @@ object BtbBackupManager {
                 focusAlertTone = setObj.optString("focusAlertTone", "DEFAULT"),
                 reminderNotificationsEnabled = setObj.optBoolean("reminderNotificationsEnabled", true),
                 defaultReminderLeadMinutes = setObj.optInt("defaultReminderLeadMinutes", 0).coerceIn(0, 10_080),
-                onboardingCompleted = setObj.optBoolean("onboardingCompleted", false)
+                onboardingCompleted = setObj.optBoolean("onboardingCompleted", false),
+                winterBreakStartIso = setObj.optString("winterBreakStartIso", ""),
+                winterBreakEndIso = setObj.optString("winterBreakEndIso", ""),
+                summerBreakStartIso = setObj.optString("summerBreakStartIso", ""),
+                summerBreakEndIso = setObj.optString("summerBreakEndIso", ""),
+                permanentHolidays = setObj.optString("permanentHolidays", "")
             )
         }
 
