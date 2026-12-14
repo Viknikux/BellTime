@@ -116,7 +116,8 @@ private fun isNavItemSelected(item: BottomNavItem, currentKey: NavKey): Boolean 
         item.route is StudyRoute -> currentKey is StudyRoute || currentKey is FocusTimerRoute
         item.route is FocusTimerRoute -> currentKey is FocusTimerRoute
         item.route == SettingsRoute && (
-            currentKey is ShiftRotationRoute || currentKey is AboutRoute || currentKey is DeveloperModeRoute
+            currentKey is ShiftRotationRoute || currentKey is AboutRoute || currentKey is DeveloperModeRoute ||
+                currentKey is AcademicSettingsRoute || currentKey is NavigationBarSettingsRoute
         ) -> true
         else -> item.route == currentKey
     }
@@ -234,13 +235,15 @@ private fun rememberGyroHighlightPhase(active: Boolean): Float {
                             val x = event.values.getOrElse(0) { 0f }
                             val y = event.values.getOrElse(1) { 0f }
                             val z = event.values.getOrElse(2) { 9.81f }
-                            atan2(x, sqrt(y * y + z * z)) + atan2(y, z) * 0.45f
+                            -atan2(x, sqrt(y * y + z * z)) + atan2(y, z) * 0.45f
                         } else {
                             val matrix = FloatArray(9)
                             val orientation = FloatArray(3)
                             SensorManager.getRotationMatrixFromVector(matrix, event.values)
                             SensorManager.getOrientation(matrix, orientation)
-                            orientation[2] + orientation[1] * 0.55f + orientation[0] * 0.18f
+                            // Android's positive roll moves the highlight opposite to the
+                            // screen-facing tilt direction, so invert the lateral roll axis.
+                            -orientation[2] + orientation[1] * 0.55f + orientation[0] * 0.18f
                         }
                         val raw = ((angle / (2f * Math.PI.toFloat()) + 0.5f) % 1f + 1f) % 1f
                         val previous = phase.floatValue

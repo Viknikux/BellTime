@@ -1,10 +1,7 @@
 package com.viknikux.belltime.ui.settings
 
 import android.app.DatePickerDialog
-import android.net.Uri
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,13 +23,11 @@ import androidx.compose.material.icons.rounded.BeachAccess
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Event
-import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,8 +54,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.viknikux.belltime.ui.theme.BellTimeTheme
-import com.viknikux.belltime.util.BtbBackupManager
-import kotlinx.coroutines.launch
+import com.viknikux.belltime.util.AcademicCalendarJsonParser
+import org.json.JSONArray
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -97,11 +93,28 @@ data class PermanentHolidayItem(
 
         fun parseList(serialized: String): List<PermanentHolidayItem> {
             if (serialized.isBlank()) return emptyList()
+            if (serialized.trimStart().startsWith("[")) {
+                return runCatching {
+                    val array = JSONArray(serialized)
+                    buildList {
+                        for (index in 0 until array.length()) {
+                            val item = array.optJSONObject(index) ?: continue
+                            val date = item.optString("monthDay", item.optString("date")).trim()
+                            val name = item.optString("name").trim()
+                            if (parse("$date:$name") != null) add(PermanentHolidayItem(date, name))
+                        }
+                    }
+                }.getOrDefault(emptyList())
+            }
             return serialized.split(",").mapNotNull { parse(it) }
         }
 
         fun serializeList(items: List<PermanentHolidayItem>): String {
-            return items.joinToString(",") { it.toSerialized() }
+            return JSONArray().apply {
+                items.forEach { item ->
+                    put(JSONObject().put("monthDay", item.monthDay).put("name", item.name))
+                }
+            }.toString()
         }
     }
 }
@@ -111,32 +124,37 @@ data class PermanentHolidayItem(
 fun AcademicSettingsScreen(
     onNavigateBack: () -> Unit = {},
     viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory()),
+    showHeader: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
 
     var showAddHolidayDialog by remember { mutableStateOf(false) }
-    var isImportingSchedule by remember { mutableStateOf(false) }
+    var holidayJsonDraft by remember { mutableStateOf("") }
+    var holidayImportMessage by remember { mutableStateOf<String?>(null) }
+    var holidayImportSucceeded by remember { mutableStateOf(false) }
 
-    val scheduleImportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            isImportingSchedule = true
-            scope.launch {
-                val result = BtbBackupManager.importScheduleOnly(context, uri)
-                isImportingSchedule = false
-                result.fold(
-                    onSuccess = {
-                        Toast.makeText(context, "New schedule imported! User settings & focus stats preserved.", Toast.LENGTH_LONG).show()
-                    },
-                    onFailure = { err ->
-                        Toast.makeText(context, "Import failed: ${err.message}", Toast.LENGTH_LONG).show()
-                    }
-                )
-            }
+    val holidayAiPrompt = """Prepare school calendar dates for BellTime. First ask the user exactly: "Which country do you live in?" Wait for the answer before searching. Then deeply research every official holiday date in that country and the school summer and winter break boundaries for the current/upcoming academic year, preferring official government or school sources. Return only one compact JSON object, with no Markdown fences, using exactly this schema: {"winterBreak":{"startDate":"YYYY-MM-DD","endDate":"YYYY-MM-DD"},"summerBreak":{"startDate":"YYYY-MM-DD","endDate":"YYYY-MM-DD"},"permanentHolidays":[{"date":"MM-DD","name":"Holiday name"}]}. Break boundaries are inclusive. Use an empty string for both dates in a break object only if its dates cannot be found. Include permanent/annual holiday dates as MM-DD values and preserve their official names. Ensure every date is valid JSON and valid calendar data."""
+
+    fun importHolidayJson(raw: String) {
+        try {
+            val dates = AcademicCalendarJsonParser.parse(raw)
+            val serializedHolidays = PermanentHolidayItem.serializeList(
+                dates.permanentHolidays.map { PermanentHolidayItem(it.date, it.name) }
+            )
+            viewModel.setAcademicCalendarDates(
+                winterStart = dates.winterStartDate,
+                winterEnd = dates.winterEndDate,
+                summerStart = dates.summerStartDate,
+                summerEnd = dates.summerEndDate,
+                permanentHolidays = serializedHolidays
+            )
+            holidayImportSucceeded = true
+            holidayImportMessage = "Break dates and ${dates.permanentHolidays.size} permanent holiday date(s) were imported."
+        } catch (error: Exception) {
+            holidayImportSucceeded = false
+            holidayImportMessage = error.message ?: "The calendar JSON could not be parsed."
         }
     }
 
@@ -176,8 +194,8 @@ fun AcademicSettingsScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Academic & Schedule", fontWeight = FontWeight.Bold) },
+            if (showHeader) TopAppBar(
+                title = { Text("Holidays and Breaks", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
@@ -195,6 +213,53 @@ fun AcademicSettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Import Holidays & Breaks", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Ask a third-party AI to research your country’s holidays and school breaks. Copy the prompt, then paste its JSON response below.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = holidayJsonDraft,
+                        onValueChange = { value ->
+                            val previousLength = holidayJsonDraft.length
+                            holidayJsonDraft = value
+                            if (value.trimStart().startsWith("{") &&
+                                (value.length > previousLength + 1 || value.endsWith("}"))
+                            ) {
+                                importHolidayJson(value)
+                            }
+                        },
+                        singleLine = true,
+                        label = { Text("Paste calendar JSON") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("BellTime calendar prompt", holidayAiPrompt))
+                                Toast.makeText(context, "AI prompt copied.", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) { Text("Copy Prompt") }
+                        Button(
+                            onClick = { importHolidayJson(holidayJsonDraft) },
+                            modifier = Modifier.weight(1f),
+                            enabled = holidayJsonDraft.isNotBlank(),
+                            shape = RoundedCornerShape(12.dp)
+                        ) { Text("Parse JSON") }
+                    }
+                }
+            }
+
             // Break Date Boundaries Card
             Card(
                 shape = RoundedCornerShape(20.dp),
@@ -412,57 +477,6 @@ fun AcademicSettingsScreen(
                 }
             }
 
-            // Import New Schedule (Year Rollover) Card
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.School,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Text(
-                            text = "Import New Schedule (Year Rollover)",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-
-                    Text(
-                        text = "Import a new schedule file (.btb backup or schedule .json) for a new academic year. This replaces subjects, class timeframes, and shifts while strictly preserving your user settings, themes, reminders, and focus session stats.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-                    )
-
-                    Button(
-                        onClick = { scheduleImportLauncher.launch("*/*") },
-                        enabled = !isImportingSchedule,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        if (isImportingSchedule) {
-                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Importing Schedule...")
-                        } else {
-                            Icon(Icons.Rounded.FileUpload, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Select Schedule File to Import", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
         }
     }
 
@@ -475,6 +489,17 @@ fun AcademicSettingsScreen(
                 val updated = (current.filterNot { it.monthDay == monthDay } + newItem).sortedBy { it.monthDay }
                 viewModel.setPermanentHolidays(PermanentHolidayItem.serializeList(updated))
                 showAddHolidayDialog = false
+            }
+        )
+    }
+
+    holidayImportMessage?.let { message ->
+        AlertDialog(
+            onDismissRequest = { holidayImportMessage = null },
+            title = { Text(if (holidayImportSucceeded) "Calendar dates imported" else "Could not parse calendar JSON") },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = { holidayImportMessage = null }) { Text("OK") }
             }
         )
     }

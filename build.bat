@@ -25,7 +25,7 @@ goto menu
 
 :run_option1
 cls
-call .\gradlew.bat :app:bundleRelease
+call .\gradlew.bat :app:assembleRelease
 echo.
 pause
 goto menu

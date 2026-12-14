@@ -13,13 +13,16 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,6 +55,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -89,6 +93,7 @@ import com.viknikux.belltime.service.FocusTimerService
 fun FocusTimerScreen(
     initialReminderId: Long? = null,
     onBack: () -> Unit = {},
+    showHeader: Boolean = true,
     viewModel: FocusTimerViewModel = viewModel(factory = FocusTimerViewModel.factory()),
     modifier: Modifier = Modifier
 ) {
@@ -131,6 +136,7 @@ fun FocusTimerScreen(
 
     Scaffold(
         topBar = {
+            if (showHeader) {
             TopAppBar(
                 title = {
                     Row(
@@ -167,18 +173,34 @@ fun FocusTimerScreen(
                     }
                 }
             )
+            }
         },
-        modifier = modifier.fillMaxSize()
+        modifier = modifier.fillMaxSize(),
+        contentWindowInsets = if (showHeader) ScaffoldDefaults.contentWindowInsets else WindowInsets(0, 0, 0, 0)
     ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+        BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
+            val focusViewportHeight = maxHeight
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .heightIn(min = focusViewportHeight)
+                    .padding(horizontal = if (showHeader) 20.dp else 0.dp, vertical = if (showHeader) 12.dp else 0.dp),
+                verticalArrangement = if (activeSession != null || !showHeader) Arrangement.Center else Arrangement.spacedBy(18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+            if (!showHeader && selectedReminder == null) {
+                OutlinedButton(
+                    onClick = { showReminderPicker = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Icon(Icons.Rounded.Link, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Link a reminder")
+                }
+            }
+
             // Selected Reminder Banner (if linked)
             selectedReminder?.let { reminder ->
                 OutlinedCard(
@@ -345,6 +367,7 @@ fun FocusTimerScreen(
                         Text("${completed.focusRoundsCompleted} round(s) completed • ${completed.taskTitle}")
                     }
                 }
+            }
             }
         }
     }

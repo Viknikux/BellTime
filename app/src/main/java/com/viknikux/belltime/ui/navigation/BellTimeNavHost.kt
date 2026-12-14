@@ -2,7 +2,9 @@ package com.viknikux.belltime.ui.navigation
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
@@ -94,6 +96,7 @@ import dev.chrisbanes.haze.hazeSource
 import com.viknikux.belltime.ui.dashboard.DashboardScreen
 import com.viknikux.belltime.ui.dashboard.DashboardViewModel
 import com.viknikux.belltime.ui.backup.BackupImportScreen
+import com.viknikux.belltime.ui.components.BackupImportChoiceDialog
 import com.viknikux.belltime.ui.focus.FocusTimerScreen
 import com.viknikux.belltime.ui.focus.FocusTimerViewModel
 import com.viknikux.belltime.ui.onboarding.OnboardingScreen
@@ -115,6 +118,10 @@ import com.viknikux.belltime.ui.study.StudyScreen
 import com.viknikux.belltime.ui.timetable.TimetableViewModel
 import com.viknikux.belltime.service.FocusTimerService
 import com.viknikux.belltime.util.BtbBackupManager
+import com.viknikux.belltime.util.BackupImportTarget
+import com.viknikux.belltime.util.ProfileRestartManager
+import com.viknikux.belltime.receiver.GlanceUpdateReceiver
+import com.viknikux.belltime.service.LiveGlanceForegroundService
 import com.viknikux.belltime.data.entity.AppSettings
 
 
@@ -389,10 +396,11 @@ fun BellTimeNavHost(
                         val onboardingViewModel: OnboardingViewModel = viewModel(factory = OnboardingViewModel.factory())
                         val state by onboardingViewModel.uiState.collectAsStateWithLifecycle()
                         val settingsViewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory())
-                        val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
                         val rotationViewModel: ShiftRotationViewModel = viewModel(factory = ShiftRotationViewModel.factory())
                         val rotationState by rotationViewModel.uiState.collectAsStateWithLifecycle()
                         val onboardingScope = rememberCoroutineScope()
+                        var pendingOnboardingBackupUri by remember { mutableStateOf<Uri?>(null) }
+                        var importingOnboardingBackup by remember { mutableStateOf(false) }
                         val exitOnboarding: () -> Unit = {
                             onboardingScope.launch {
                                 settingsViewModel.persistCurrentSettings()
@@ -405,10 +413,49 @@ fun BellTimeNavHost(
                             }
                             Unit
                         }
+                        fun importOnboardingBackup(uri: Uri, target: BackupImportTarget) {
+                            if (importingOnboardingBackup) return
+                            importingOnboardingBackup = true
+                            onboardingScope.launch {
+                                val result = BtbBackupManager.importBackup(context, uri, target)
+                                importingOnboardingBackup = false
+                                pendingOnboardingBackupUri = null
+                                result.fold(
+                                    onSuccess = { imported ->
+                                        Toast.makeText(context, "Backup imported into ${imported.profileName}.", Toast.LENGTH_SHORT).show()
+                                        if (imported.createdNewProfile) {
+                                            GlanceUpdateReceiver.cancelAlarms(context)
+                                            LiveGlanceForegroundService.stop(context)
+                                            ProfileRestartManager.restart(context)
+                                        } else {
+                                            GlanceUpdateReceiver.enqueueUpdate(context)
+                                            exitOnboarding()
+                                        }
+                                    },
+                                    onFailure = { error ->
+                                        Toast.makeText(context, "Import failed: ${error.message}", Toast.LENGTH_LONG).show()
+                                    }
+                                )
+                            }
+                        }
+                        fun requestOnboardingBackupImport(uri: Uri) {
+                            onboardingScope.launch {
+                                val hasData = runCatching { BtbBackupManager.hasUserData() }.getOrElse { error ->
+                                    Toast.makeText(context, "Could not check saved data: ${error.message}", Toast.LENGTH_LONG).show()
+                                    return@launch
+                                }
+                                if (hasData) pendingOnboardingBackupUri = uri
+                                else importOnboardingBackup(uri, BackupImportTarget.CURRENT_PROFILE)
+                            }
+                        }
+                        val onboardingBackupPicker = rememberLauncherForActivityResult(
+                            ActivityResultContracts.GetContent()
+                        ) { uri -> if (uri != null) requestOnboardingBackupImport(uri) }
+                        val timetableViewModel: TimetableViewModel = viewModel(factory = TimetableViewModel.factory())
                         OnboardingFlowScreen(
-                            activeSchoolDays = settingsState.activeSchoolDays,
-                            onSchoolDayEnabled = settingsViewModel::setSchoolDayEnabled,
-                            importScheduleContent = {
+                            hasConfiguredTimetable = state.existingScheduleItems.isNotEmpty(),
+                            hasBellSchedule = state.masterPeriodConfigs.isNotEmpty(),
+                            aiImportContent = {
                                 OnboardingScreen(
                                     state = state,
                                     onTabSelected = onboardingViewModel::setSelectedTab,
@@ -439,10 +486,27 @@ fun BellTimeNavHost(
                                     onAddSlot = onboardingViewModel::addScheduleSlotManual,
                                     onDeleteSlot = onboardingViewModel::deleteScheduleSlotManual,
                                     embedded = true,
+                                    fixedTab = 0,
+                                    showBackupImportButton = false,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             },
-                            shiftRotationContent = {
+                            timetableSetupContent = {
+                                TimetableEditorScreen(
+                                    viewModel = timetableViewModel,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            },
+                            bellScheduleContent = { onBack ->
+                                SettingsScreen(
+                                    onNavigateBack = onBack,
+                                    initialPage = "BELL_SCHEDULE_AND_DAYS",
+                                    singlePageMode = true,
+                                    viewModel = settingsViewModel,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            },
+                            shiftRotationContent = { _ ->
                                 ShiftRotationScreen(
                                     state = rotationState,
                                     modifier = Modifier.fillMaxSize(),
@@ -453,9 +517,35 @@ fun BellTimeNavHost(
                                     onShiftEndDateChanged = rotationViewModel::setShiftEndDate
                                 )
                             },
+                            holidaysBreaksContent = { onBack ->
+                                AcademicSettingsScreen(
+                                    onNavigateBack = onBack,
+                                    viewModel = settingsViewModel,
+                                    showHeader = false,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            },
+                            personalisationContent = { onBack ->
+                                SettingsScreen(
+                                    onNavigateBack = onBack,
+                                    initialPage = "PERSONALISATION",
+                                    singlePageMode = true,
+                                    viewModel = settingsViewModel,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            },
+                            onChooseBackupImport = { onboardingBackupPicker.launch("*/*") },
                             onSkip = exitOnboarding,
                             onFinish = exitOnboarding
                         )
+                        pendingOnboardingBackupUri?.let { uri ->
+                            BackupImportChoiceDialog(
+                                onOverwrite = { importOnboardingBackup(uri, BackupImportTarget.CURRENT_PROFILE) },
+                                onAddAsNewProfile = { importOnboardingBackup(uri, BackupImportTarget.NEW_PROFILE) },
+                                onCancel = { pendingOnboardingBackupUri = null },
+                                isBusy = importingOnboardingBackup
+                            )
+                        }
                     }
 
                     is ShiftRotationRoute -> NavEntry(key) {
@@ -519,7 +609,8 @@ fun BellTimeNavHost(
                     is StudyRoute -> NavEntry(key) {
                         StudyScreen(
                             initialReminderId = key.initialReminderId,
-                            onStartReminderFocus = { reminderId -> backStack.add(FocusTimerRoute(reminderId)) }
+                            onStartReminderFocus = { reminderId -> backStack.add(FocusTimerRoute(reminderId)) },
+                            focusBottomClearance = if (isDocked) 0.dp else 80.dp
                         )
                     }
 

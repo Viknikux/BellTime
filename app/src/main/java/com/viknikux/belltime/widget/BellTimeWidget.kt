@@ -162,12 +162,23 @@ class BellTimeWidget : GlanceAppWidget() {
             shiftRotation = rotation,
             quickShifts = quickShifts,
             activeDays = schoolDays,
-            dateOverrides = allOverrides
+            dateOverrides = allOverrides,
+            winterBreakStartIso = settings.winterBreakStartIso,
+            winterBreakEndIso = settings.winterBreakEndIso,
+            summerBreakStartIso = settings.summerBreakStartIso,
+            summerBreakEndIso = settings.summerBreakEndIso,
+            permanentHolidays = settings.permanentHolidays
         )
         val nonSchoolStatus = SchoolDayStatusResolver.resolve(
             dayOfWeek = todayDow,
             activeDays = schoolDays,
-            override = dateOverride
+            override = dateOverride,
+            dateIso = todayIso,
+            winterBreakStartIso = settings.winterBreakStartIso,
+            winterBreakEndIso = settings.winterBreakEndIso,
+            summerBreakStartIso = settings.summerBreakStartIso,
+            summerBreakEndIso = settings.summerBreakEndIso,
+            permanentHolidays = settings.permanentHolidays
         )
 
         if (nonSchoolStatus != null) {

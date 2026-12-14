@@ -77,6 +77,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.viknikux.belltime.BellTimeApplication
@@ -107,6 +108,7 @@ private val StudyDayNames = listOf("Monday", "Tuesday", "Wednesday", "Thursday",
 fun StudyScreen(
     initialReminderId: Long? = null,
     onStartReminderFocus: (Long?) -> Unit,
+    focusBottomClearance: Dp = 0.dp,
     modifier: Modifier = Modifier,
     viewModel: StudyViewModel = viewModel(factory = StudyViewModel.factory())
 ) {
@@ -178,7 +180,8 @@ fun StudyScreen(
                     FocusTimerScreen(
                         initialReminderId = initialReminderId,
                         onBack = { section = "REMINDERS" },
-                        modifier = Modifier.weight(1f)
+                        showHeader = false,
+                        modifier = Modifier.weight(1f).padding(bottom = focusBottomClearance)
                     )
                 }
                 "CALENDAR" -> StudyCalendarPage(

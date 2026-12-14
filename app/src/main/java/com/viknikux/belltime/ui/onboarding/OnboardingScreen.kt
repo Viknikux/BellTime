@@ -137,11 +137,14 @@ fun OnboardingScreen(
 
     onNavigateBack: () -> Unit = {},
     modifier: Modifier = Modifier,
-    embedded: Boolean = false
+    embedded: Boolean = false,
+    fixedTab: Int? = null,
+    showBackupImportButton: Boolean = true
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val clipboardManager = LocalClipboardManager.current
+    val activeTab = fixedTab ?: state.selectedTab
     var pendingBackupUri by remember { mutableStateOf<Uri?>(null) }
     var importingBackup by remember { mutableStateOf(false) }
     val daysOfWeek = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -220,25 +223,27 @@ fun OnboardingScreen(
                 .padding(innerPadding)
         ) {
             if (!embedded) TextButton(onClick = requestNotificationPermissionAndBack) { Text("Back") }
-            SingleChoiceSegmentedButtonRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = if (embedded) 0.dp else 16.dp, vertical = 8.dp)
-            ) {
-                listOf("AI Import", "Manual", "Backup").forEachIndexed { index, label ->
-                    SegmentedButton(
-                        selected = state.selectedTab == index,
-                        onClick = { onTabSelected(index) },
-                        shape = SegmentedButtonDefaults.itemShape(index = index, count = 3),
-                        icon = {}
-                    ) {
-                        Text(
-                            text = label,
-                            maxLines = 1,
-                            softWrap = false,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (state.selectedTab == index) FontWeight.Bold else FontWeight.Medium
-                        )
+            if (fixedTab == null) {
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = if (embedded) 0.dp else 16.dp, vertical = 8.dp)
+                ) {
+                    listOf("AI Import", "Manual", "Backup").forEachIndexed { index, label ->
+                        SegmentedButton(
+                            selected = activeTab == index,
+                            onClick = { onTabSelected(index) },
+                            shape = SegmentedButtonDefaults.itemShape(index = index, count = 3),
+                            icon = {}
+                        ) {
+                            Text(
+                                text = label,
+                                maxLines = 1,
+                                softWrap = false,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (activeTab == index) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
                     }
                 }
             }
@@ -251,7 +256,7 @@ fun OnboardingScreen(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                if (state.selectedTab == 2) {
+                if (activeTab == 2) {
                     // --- TAB 2: BTB BACKUP IMPORT ---
                     Card(
                         shape = RoundedCornerShape(24.dp),
@@ -300,7 +305,7 @@ fun OnboardingScreen(
                             }
                         }
                     }
-                } else if (state.selectedTab == 0) {
+                } else if (activeTab == 0) {
                     // --- TAB 0: AI JSON IMPORT ---
                     val missingShiftMessage = remember(state.existingScheduleItems, state.masterPeriodConfigs) {
                         val s1 = state.existingScheduleItems.any { it.shiftType == 1 || it.shiftType == 0 } || state.masterPeriodConfigs.any { it.shiftType == 1 || it.shiftType == 0 }
@@ -428,14 +433,16 @@ fun OnboardingScreen(
                                 }
                             }
 
-                            OutlinedButton(
-                                onClick = { btbLauncher.launch("*/*") },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(imageVector = Icons.Rounded.Backup, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Or Import .btb Backup File")
+                            if (showBackupImportButton) {
+                                OutlinedButton(
+                                    onClick = { btbLauncher.launch("*/*") },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(imageVector = Icons.Rounded.Backup, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Or Import .btb Backup File")
+                                }
                             }
                         }
                     }
@@ -476,7 +483,6 @@ fun OnboardingScreen(
                     }
                 } else {
                     // --- TAB 1: MANUAL BUILDER ---
-                    // Master Bell Schedule Card
                     Card(
                         shape = RoundedCornerShape(20.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),

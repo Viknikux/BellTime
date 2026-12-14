@@ -130,6 +130,7 @@ fun SettingsScreen(
     onNavigateToAcademicSettings: () -> Unit = {},
     onSettingsPageChanged: () -> Unit = {},
     initialPage: String? = null,
+    singlePageMode: Boolean = false,
     viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory()),
     modifier: Modifier = Modifier
 ) {
@@ -141,6 +142,7 @@ fun SettingsScreen(
     var showCreateProfileDialog by remember { mutableStateOf(false) }
     var pendingBackupUri by remember { mutableStateOf<Uri?>(null) }
     var importingBackup by remember { mutableStateOf(false) }
+    var isImportingSchedule by remember { mutableStateOf(false) }
     var showExportOptions by remember { mutableStateOf(false) }
     var selectedExportOptions by remember { mutableStateOf(BackupExportOptions()) }
     var exportOptionsDraft by remember { mutableStateOf(BackupExportOptions()) }
@@ -155,6 +157,8 @@ fun SettingsScreen(
     val navigateBack: () -> Unit = {
         if (selectedSettingsPage == "NAVIGATION_BAR_SETTINGS") {
             selectedSettingsPage = "PERSONALISATION"
+        } else if (singlePageMode) {
+            onNavigateBack()
         } else if (selectedSettingsPage != null) {
             selectedSettingsPage = null
         } else {
@@ -221,6 +225,27 @@ fun SettingsScreen(
         }
     }
 
+    val scheduleImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            isImportingSchedule = true
+            scope.launch {
+                val result = BtbBackupManager.importScheduleOnly(context, uri)
+                isImportingSchedule = false
+                result.fold(
+                    onSuccess = {
+                        GlanceUpdateReceiver.enqueueUpdate(context)
+                        Toast.makeText(context, "New schedule imported! User settings, reminders, and stats preserved.", Toast.LENGTH_LONG).show()
+                    },
+                    onFailure = { error ->
+                        Toast.makeText(context, "Import failed: ${error.message}", Toast.LENGTH_LONG).show()
+                    }
+                )
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         viewModel.checkDndPermission(context)
     }
@@ -260,7 +285,7 @@ fun SettingsScreen(
         ) {
             if (page == null) {
                 Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            } else {
+            } else if (!singlePageMode) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = navigateBack) {
                         Icon(
@@ -274,6 +299,7 @@ fun SettingsScreen(
                             "PERSONALISATION" -> "Personalisation"
                             "NAVIGATION_BAR_SETTINGS" -> "Navigation Bar Settings"
                             "NOTIFICATION_WIDGET" -> "Notification and Widget behavior"
+                            "ACADEMIC_SETTINGS" -> "Holidays and Breaks"
                             else -> "Settings"
                         },
                         style = MaterialTheme.typography.titleLarge,
@@ -415,8 +441,8 @@ fun SettingsScreen(
                     onClick = { selectedSettingsPage = "NOTIFICATION_WIDGET" }
                 )
                 SettingsDestinationCard(
-                    title = "Academic & Schedule Management",
-                    description = "Break date boundaries, permanent holidays, and year rollover schedule import.",
+                    title = "Holidays and Breaks",
+                    description = "Configure school break boundaries and permanent holiday dates.",
                     icon = Icons.Rounded.School,
                     onClick = onNavigateToAcademicSettings
                 )
@@ -646,6 +672,41 @@ fun SettingsScreen(
                                 Icon(imageVector = Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Import .btb", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
+                // Year rollover is adjacent to backup import/export, where users expect schedule replacement.
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.School, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Text("Import New Schedule (Year Rollover)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        }
+                        Text(
+                            "Import a new schedule file (.btb backup or schedule .json) for a new academic year. This replaces subjects, class timeframes, and shifts while preserving your user settings, themes, reminders, and stats.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Button(
+                            onClick = { scheduleImportLauncher.launch("*/*") },
+                            enabled = !isImportingSchedule,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (isImportingSchedule) {
+                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Importing Schedule...")
+                            } else {
+                                Icon(Icons.Rounded.Upload, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Select Schedule File to Import", fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -1196,6 +1257,9 @@ fun SettingsScreen(
                     }
                     BackupOptionToggle("Settings & Developer Mode", exportOptionsDraft.includeSettings) {
                         exportOptionsDraft = exportOptionsDraft.copy(includeSettings = it)
+                    }
+                    BackupOptionToggle("Holidays and breaks", exportOptionsDraft.includeHolidaysAndBreaks) {
+                        exportOptionsDraft = exportOptionsDraft.copy(includeHolidaysAndBreaks = it)
                     }
                 }
             },

@@ -31,6 +31,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Assignment
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.BeachAccess
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Class
@@ -690,16 +692,43 @@ private fun OffHoursGlanceContent(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = when {
-                    nonSchoolStatus != null -> nonSchoolStatus.title
-                    offHours.isBeforeSchool -> "School Starts Soon"
-                    else -> "Not in school"
-                },
-                style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            val breakIcon = when (nonSchoolStatus?.iconKind) {
+                "WINTER_BREAK" -> Icons.Rounded.AcUnit
+                "SUMMER_BREAK" -> Icons.Rounded.BeachAccess
+                else -> null
+            }
+            if (breakIcon != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = breakIcon,
+                        contentDescription = if (nonSchoolStatus?.iconKind == "WINTER_BREAK") "Winter break" else "Summer break",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Text(
+                        text = nonSchoolStatus?.title.orEmpty(),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            } else {
+                Text(
+                    text = when {
+                        nonSchoolStatus != null -> nonSchoolStatus.title
+                        offHours.isBeforeSchool -> "School Starts Soon"
+                        else -> "Not in school"
+                    },
+                    style = MaterialTheme.typography.headlineLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
 
             val desc = when {
                 !nonSchoolStatus?.note.isNullOrBlank() -> "${nonSchoolStatus.note} · Next school day: ${offHours.schoolStartTomorrowTime ?: "No upcoming school day"}"
@@ -845,12 +874,27 @@ private fun FocusTimerDashboardCard(
 
             nonSchoolStatus?.let { status ->
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = status.title,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
+                    val breakIcon = when (status.iconKind) {
+                        "WINTER_BREAK" -> Icons.Rounded.AcUnit
+                        "SUMMER_BREAK" -> Icons.Rounded.BeachAccess
+                        else -> null
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        breakIcon?.let { icon ->
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = if (status.iconKind == "WINTER_BREAK") "Winter break" else "Summer break",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Text(
+                            text = status.title,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
                     if (status.note.isNotBlank()) {
                         Text(
                             text = status.note,

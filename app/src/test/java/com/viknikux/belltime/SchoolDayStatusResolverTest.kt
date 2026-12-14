@@ -45,4 +45,29 @@ class SchoolDayStatusResolverTest {
         assertEquals("Not in school", SchoolDayStatusResolver.resolve(1, emptySet(), null)?.title)
         assertNull(SchoolDayStatusResolver.resolve(6, setOf(1, 2, 3, 4, 5, 6), null))
     }
+
+    @Test
+    fun configuredBreakRangesAreInclusiveAndHaveContextIcons() {
+        val winter = SchoolDayStatusResolver.resolve(
+            dayOfWeek = 2,
+            activeDays = setOf(1, 2, 3, 4, 5),
+            override = null,
+            dateIso = "2026-12-24",
+            winterBreakStartIso = "2026-12-24",
+            winterBreakEndIso = "2027-01-05"
+        )
+        assertEquals("No school now, enjoy your winter break!", winter?.title)
+        assertEquals("WINTER_BREAK", winter?.iconKind)
+
+        val summer = SchoolDayStatusResolver.resolve(
+            dayOfWeek = 3,
+            activeDays = setOf(1, 2, 3, 4, 5),
+            override = null,
+            dateIso = "2027-08-31",
+            summerBreakStartIso = "2027-06-15",
+            summerBreakEndIso = "2027-08-31"
+        )
+        assertEquals("No school now, enjoy your summer break!", summer?.title)
+        assertEquals("SUMMER_BREAK", summer?.iconKind)
+    }
 }

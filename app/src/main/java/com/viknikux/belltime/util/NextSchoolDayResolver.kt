@@ -41,6 +41,11 @@ object NextSchoolDayResolver {
         val quickShifts: List<QuickShift>,
         val activeDays: Set<Int>,
         val dateOverrides: List<CalendarDateOverride>,
+        val winterBreakStartIso: String,
+        val winterBreakEndIso: String,
+        val summerBreakStartIso: String,
+        val summerBreakEndIso: String,
+        val permanentHolidays: String,
         val searchDays: Long
     )
 
@@ -55,13 +60,21 @@ object NextSchoolDayResolver {
         quickShifts: List<QuickShift>,
         activeDays: Set<Int>,
         dateOverrides: List<CalendarDateOverride>,
+        winterBreakStartIso: String = "",
+        winterBreakEndIso: String = "",
+        summerBreakStartIso: String = "",
+        summerBreakEndIso: String = "",
+        permanentHolidays: String = "",
         searchDays: Long = 366L
     ): NextSchoolStart? {
         if (scheduleItems.isEmpty() || activeDays.isEmpty()) return null
 
         val zone = ZoneId.systemDefault()
         val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
-        val key = CacheKey(today, scheduleItems, periodConfigs, shiftRotation, quickShifts, activeDays, dateOverrides, searchDays)
+        val key = CacheKey(
+            today, scheduleItems, periodConfigs, shiftRotation, quickShifts, activeDays, dateOverrides,
+            winterBreakStartIso, winterBreakEndIso, summerBreakStartIso, summerBreakEndIso, permanentHolidays, searchDays
+        )
         synchronized(this) {
             if (key == cachedKey) return cachedValue
         }
@@ -73,7 +86,18 @@ object NextSchoolDayResolver {
             val date = today.plusDays(dayOffset)
             val dayStartMillis = date.atStartOfDay(zone).toInstant().toEpochMilli()
             val dayOfWeek = TimeUtils.getBellTimeDayOfWeekAt(dayStartMillis)
-            if (SchoolDayStatusResolver.resolve(dayOfWeek, activeDays, overridesByDate[date.toString()]) != null) {
+            if (SchoolDayStatusResolver.resolve(
+                    dayOfWeek = dayOfWeek,
+                    activeDays = activeDays,
+                    override = overridesByDate[date.toString()],
+                    dateIso = date.toString(),
+                    winterBreakStartIso = winterBreakStartIso,
+                    winterBreakEndIso = winterBreakEndIso,
+                    summerBreakStartIso = summerBreakStartIso,
+                    summerBreakEndIso = summerBreakEndIso,
+                    permanentHolidays = permanentHolidays
+                ) != null
+            ) {
                 continue
             }
 

@@ -47,10 +47,11 @@ data class BackupExportOptions(
     val includeShift: Boolean = true,
     val includeSchedule: Boolean = true,
     val includePersonalData: Boolean = true,
-    val includeSettings: Boolean = true
+    val includeSettings: Boolean = true,
+    val includeHolidaysAndBreaks: Boolean = true
 ) {
     val hasAnySelection: Boolean
-        get() = includeShift || includeSchedule || includePersonalData || includeSettings
+        get() = includeShift || includeSchedule || includePersonalData || includeSettings || includeHolidaysAndBreaks
 }
 
 object BtbBackupManager {
@@ -296,7 +297,7 @@ object BtbBackupManager {
             ?: "Default Profile"
 
         val root = JSONObject()
-        root.put("version", 6)
+        root.put("version", 7)
         root.put("fileType", "BellTimeBackup")
         root.put("profileName", activeProfileName)
         root.put("exportTimestamp", System.currentTimeMillis())
@@ -305,6 +306,7 @@ object BtbBackupManager {
             put("schedule", options.includeSchedule)
             put("personalData", options.includePersonalData)
             put("settings", options.includeSettings)
+            put("holidaysAndBreaks", options.includeHolidaysAndBreaks)
         })
 
         val subjectsArr = JSONArray()
@@ -499,11 +501,6 @@ object BtbBackupManager {
                     put("reminderNotificationsEnabled", savedSettings.reminderNotificationsEnabled)
                     put("defaultReminderLeadMinutes", savedSettings.defaultReminderLeadMinutes)
                     put("onboardingCompleted", savedSettings.onboardingCompleted)
-                    put("winterBreakStartIso", savedSettings.winterBreakStartIso)
-                    put("winterBreakEndIso", savedSettings.winterBreakEndIso)
-                    put("summerBreakStartIso", savedSettings.summerBreakStartIso)
-                    put("summerBreakEndIso", savedSettings.summerBreakEndIso)
-                    put("permanentHolidays", savedSettings.permanentHolidays)
                 }
                 put("developerModeEnabled", developerBackup.developerModeEnabled)
                 put("developerModeUnlocked", developerBackup.developerModeUnlocked)
@@ -511,6 +508,26 @@ object BtbBackupManager {
                 put("developerClockSimulatedAtMillis", developerBackup.simulatedAtMillis ?: JSONObject.NULL)
             }
             root.put("appSettings", setObj)
+        }
+
+        if (options.includeHolidaysAndBreaks) {
+            val savedSettings = settings ?: AppSettings()
+            val holidays = AcademicCalendarJsonParser.parseStoredPermanentHolidays(savedSettings.permanentHolidays)
+            root.put("academicCalendar", JSONObject().apply {
+                put("winterBreak", JSONObject().apply {
+                    put("startDate", savedSettings.winterBreakStartIso)
+                    put("endDate", savedSettings.winterBreakEndIso)
+                })
+                put("summerBreak", JSONObject().apply {
+                    put("startDate", savedSettings.summerBreakStartIso)
+                    put("endDate", savedSettings.summerBreakEndIso)
+                })
+                put("permanentHolidays", JSONArray().apply {
+                    holidays.forEach { holiday ->
+                        put(JSONObject().put("date", holiday.date).put("name", holiday.name))
+                    }
+                })
+            })
         }
 
         root.toString(2)
@@ -533,6 +550,9 @@ object BtbBackupManager {
         val includeSchedule = sections?.optBoolean("schedule", false) ?: true
         val includePersonalData = sections?.optBoolean("personalData", false) ?: true
         val includeSettings = sections?.optBoolean("settings", false) ?: true
+        val includeHolidaysAndBreaks = sections?.let {
+            it.optBoolean("holidaysAndBreaks", it.optBoolean("settings", false))
+        } ?: true
 
         val subjects = mutableListOf<Subject>()
         val subjectsArr = if (includeSchedule) root.optJSONArray("subjects") ?: JSONArray() else JSONArray()
@@ -794,6 +814,32 @@ object BtbBackupManager {
             )
         }
 
+        val importedAcademicCalendar = if (includeHolidaysAndBreaks) {
+            val calendarJson = root.optJSONObject("academicCalendar")
+            if (calendarJson != null) {
+                AcademicCalendarJsonParser.parse(calendarJson.toString())
+            } else {
+                // Backward compatibility for earlier .btb files, which stored these fields
+                // inside appSettings instead of as a separately selectable section.
+                val legacySettings = root.optJSONObject("appSettings")
+                if (legacySettings != null && listOf(
+                        "winterBreakStartIso", "winterBreakEndIso", "summerBreakStartIso",
+                        "summerBreakEndIso", "permanentHolidays"
+                    ).any(legacySettings::has)
+                ) {
+                    AcademicCalendarDates(
+                        winterStartDate = legacySettings.optString("winterBreakStartIso", ""),
+                        winterEndDate = legacySettings.optString("winterBreakEndIso", ""),
+                        summerStartDate = legacySettings.optString("summerBreakStartIso", ""),
+                        summerEndDate = legacySettings.optString("summerBreakEndIso", ""),
+                        permanentHolidays = AcademicCalendarJsonParser.parseStoredPermanentHolidays(
+                            legacySettings.optString("permanentHolidays", "")
+                        )
+                    )
+                } else null
+            }
+        } else null
+
         val remindersToPreserve = if (includeSchedule && !includePersonalData) {
             db.reminderDao().getAllRemindersSync()
         } else emptyList()
@@ -889,9 +935,35 @@ object BtbBackupManager {
                 if (rotation != null) db.shiftRotationDao().insertOrUpdateShiftRotation(rotation)
                 else db.shiftRotationDao().clearShiftRotation()
             }
-            if (includeSettings && root.has("appSettings")) {
-                if (settings != null) db.appSettingsDao().insertOrUpdateSettings(settings)
-                else db.appSettingsDao().clearSettings()
+            val shouldImportSettings = includeSettings && root.has("appSettings")
+            val shouldClearSettings = shouldImportSettings && settings == null
+            if (shouldImportSettings || importedAcademicCalendar != null) {
+                if (shouldClearSettings && importedAcademicCalendar == null) {
+                    db.appSettingsDao().clearSettings()
+                } else {
+                    val currentSettings = db.appSettingsDao().getSettingsSync() ?: AppSettings()
+                    val baseSettings = when {
+                        settings != null -> settings.copy(
+                            winterBreakStartIso = currentSettings.winterBreakStartIso,
+                            winterBreakEndIso = currentSettings.winterBreakEndIso,
+                            summerBreakStartIso = currentSettings.summerBreakStartIso,
+                            summerBreakEndIso = currentSettings.summerBreakEndIso,
+                            permanentHolidays = currentSettings.permanentHolidays
+                        )
+                        shouldClearSettings -> AppSettings()
+                        else -> currentSettings
+                    }
+                    val settingsWithCalendar = importedAcademicCalendar?.let { calendar ->
+                        baseSettings.copy(
+                            winterBreakStartIso = calendar.winterStartDate,
+                            winterBreakEndIso = calendar.winterEndDate,
+                            summerBreakStartIso = calendar.summerStartDate,
+                            summerBreakEndIso = calendar.summerEndDate,
+                            permanentHolidays = AcademicCalendarJsonParser.encodePermanentHolidays(calendar.permanentHolidays)
+                        )
+                    } ?: baseSettings
+                    db.appSettingsDao().insertOrUpdateSettings(settingsWithCalendar)
+                }
             }
         }
 

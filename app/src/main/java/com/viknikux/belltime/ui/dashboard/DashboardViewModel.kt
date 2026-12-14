@@ -117,7 +117,13 @@ class DashboardViewModel(
             val nonSchoolStatus = SchoolDayStatusResolver.resolve(
                 dayOfWeek = todayDayOfWeek,
                 activeDays = schoolDays,
-                override = dateOverrides.firstOrNull { it.dateIso == todayIso }
+                override = dateOverrides.firstOrNull { it.dateIso == todayIso },
+                dateIso = todayIso,
+                winterBreakStartIso = settings?.winterBreakStartIso.orEmpty(),
+                winterBreakEndIso = settings?.winterBreakEndIso.orEmpty(),
+                summerBreakStartIso = settings?.summerBreakStartIso.orEmpty(),
+                summerBreakEndIso = settings?.summerBreakEndIso.orEmpty(),
+                permanentHolidays = settings?.permanentHolidays.orEmpty()
             )
             val activeShift = ShiftRotationEngine.calculateActiveShift(nowMillis, shiftRotation)
 
@@ -154,20 +160,31 @@ class DashboardViewModel(
                 shiftRotation = shiftRotation,
                 quickShifts = quickShifts,
                 activeDays = schoolDays,
-                dateOverrides = dateOverrides
+                dateOverrides = dateOverrides,
+                winterBreakStartIso = settings?.winterBreakStartIso.orEmpty(),
+                winterBreakEndIso = settings?.winterBreakEndIso.orEmpty(),
+                summerBreakStartIso = settings?.summerBreakStartIso.orEmpty(),
+                summerBreakEndIso = settings?.summerBreakEndIso.orEmpty(),
+                permanentHolidays = settings?.permanentHolidays.orEmpty()
             ) else null
-            val periodState = if (nonSchoolStatus == null) {
-                if (regularPeriodState is PeriodState.OffHours && !regularPeriodState.isBeforeSchool) {
-                    regularPeriodState.copy(
-                        schoolStartTomorrowTime = nextSchoolStart?.displayText,
-                        nextSchoolDaySubject = nextSchoolStart?.subjectName ?: "No upcoming school day"
-                    )
-                } else regularPeriodState
-            } else PeriodState.OffHours(
-                schoolStartTomorrowTime = nextSchoolStart?.displayText,
-                nextSchoolDaySubject = nextSchoolStart?.subjectName ?: nonSchoolStatus.title,
-                isBeforeSchool = false
-            )
+            val periodState = when {
+                // An empty timetable has its own setup prompt on Glance, even on weekends,
+                // holidays, or configured breaks. Onboarding dismissal must not hide setup.
+                isDbEmpty -> PeriodState.NoScheduleConfigured
+                nonSchoolStatus == null -> {
+                    if (regularPeriodState is PeriodState.OffHours && !regularPeriodState.isBeforeSchool) {
+                        regularPeriodState.copy(
+                            schoolStartTomorrowTime = nextSchoolStart?.displayText,
+                            nextSchoolDaySubject = nextSchoolStart?.subjectName ?: "No upcoming school day"
+                        )
+                    } else regularPeriodState
+                }
+                else -> PeriodState.OffHours(
+                    schoolStartTomorrowTime = nextSchoolStart?.displayText,
+                    nextSchoolDaySubject = nextSchoolStart?.subjectName ?: nonSchoolStatus.title,
+                    isBeforeSchool = false
+                )
+            }
 
             val todayReminders = reminders.filter { reminder ->
                 TimeUtils.getTodayIsoDate(reminder.dueDateMillis) == todayIso

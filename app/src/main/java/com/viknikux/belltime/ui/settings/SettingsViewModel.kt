@@ -164,16 +164,14 @@ class SettingsViewModel(
         viewModelScope.launch {
             if (name.isNotBlank()) {
                 val app = BellTimeApplication.instance
+                _uiState.update { it.copy(isSwitchingProfile = true) }
                 GlanceUpdateReceiver.cancelAlarms(app)
                 LiveGlanceForegroundService.stop(app)
 
                 profileRepository.insertAndActivateProfile(
                     ScheduleProfile(name = name.trim(), isSelected = false)
                 )
-                app.refreshRepositories()
-                loadProfiles()
-                loadSettings()
-                GlanceUpdateReceiver.enqueueUpdate(app)
+                ProfileRestartManager.restart(app)
             }
         }
     }
@@ -200,11 +198,7 @@ class SettingsViewModel(
             LiveGlanceForegroundService.stop(app)
 
             profileRepository.setActiveProfile(profileId)
-            app.refreshRepositories()
-            loadProfiles()
-            loadSettings()
-            _uiState.update { it.copy(isSwitchingProfile = false) }
-            GlanceUpdateReceiver.enqueueUpdate(app)
+            ProfileRestartManager.restart(app)
         }
     }
 
@@ -223,13 +217,11 @@ class SettingsViewModel(
 
                 if (deletingActiveProfile) {
                     val app = BellTimeApplication.instance
+                    _uiState.update { it.copy(isSwitchingProfile = true) }
                     GlanceUpdateReceiver.cancelAlarms(app)
                     LiveGlanceForegroundService.stop(app)
                     profileRepository.deleteProfileAndActivate(profile.id, replacementProfile!!.id)
-                    app.refreshRepositories()
-                    loadProfiles()
-                    loadSettings()
-                    GlanceUpdateReceiver.enqueueUpdate(app)
+                    ProfileRestartManager.restart(app)
                 } else {
                     profileRepository.deleteProfile(profile)
                     loadProfiles()
@@ -298,6 +290,25 @@ class SettingsViewModel(
 
     fun setPermanentHolidays(holidays: String) {
         _uiState.update { it.copy(permanentHolidays = holidays) }
+        persistSettings()
+    }
+
+    fun setAcademicCalendarDates(
+        winterStart: String,
+        winterEnd: String,
+        summerStart: String,
+        summerEnd: String,
+        permanentHolidays: String
+    ) {
+        _uiState.update {
+            it.copy(
+                winterBreakStartIso = winterStart,
+                winterBreakEndIso = winterEnd,
+                summerBreakStartIso = summerStart,
+                summerBreakEndIso = summerEnd,
+                permanentHolidays = permanentHolidays
+            )
+        }
         persistSettings()
     }
 
