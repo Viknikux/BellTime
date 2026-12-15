@@ -108,7 +108,6 @@ private val StudyDayNames = listOf("Monday", "Tuesday", "Wednesday", "Thursday",
 fun StudyScreen(
     initialReminderId: Long? = null,
     onStartReminderFocus: (Long?) -> Unit,
-    focusBottomClearance: Dp = 0.dp,
     modifier: Modifier = Modifier,
     viewModel: StudyViewModel = viewModel(factory = StudyViewModel.factory())
 ) {
@@ -181,7 +180,7 @@ fun StudyScreen(
                         initialReminderId = initialReminderId,
                         onBack = { section = "REMINDERS" },
                         showHeader = false,
-                        modifier = Modifier.weight(1f).padding(bottom = focusBottomClearance)
+                        modifier = Modifier.weight(1f)
                     )
                 }
                 "CALENDAR" -> StudyCalendarPage(

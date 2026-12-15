@@ -609,8 +609,7 @@ fun BellTimeNavHost(
                     is StudyRoute -> NavEntry(key) {
                         StudyScreen(
                             initialReminderId = key.initialReminderId,
-                            onStartReminderFocus = { reminderId -> backStack.add(FocusTimerRoute(reminderId)) },
-                            focusBottomClearance = if (isDocked) 0.dp else 80.dp
+                            onStartReminderFocus = { reminderId -> backStack.add(FocusTimerRoute(reminderId)) }
                         )
                     }
 

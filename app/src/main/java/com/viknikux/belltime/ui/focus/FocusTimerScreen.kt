@@ -13,7 +13,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -178,8 +177,7 @@ fun FocusTimerScreen(
         modifier = modifier.fillMaxSize(),
         contentWindowInsets = if (showHeader) ScaffoldDefaults.contentWindowInsets else WindowInsets(0, 0, 0, 0)
     ) { padding ->
-        BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
-            val focusViewportHeight = maxHeight
+        Box(Modifier.fillMaxSize().padding(padding)) {
             if (activeSession != null) {
                 Column(
                     modifier = Modifier
@@ -253,9 +251,8 @@ fun FocusTimerScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
-                        .heightIn(min = focusViewportHeight)
                         .padding(horizontal = if (showHeader) 20.dp else 0.dp, vertical = if (showHeader) 12.dp else 0.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     if (!showHeader && selectedReminder == null) {
@@ -305,8 +302,6 @@ fun FocusTimerScreen(
                             }
                         }
                     }
-
-                    Spacer(Modifier.height(8.dp))
 
                     // IDLE TIMER CONFIGURATION VIEW
                     // Quick Presets
