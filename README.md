@@ -21,7 +21,7 @@ BellTime is a school timetable companion built for the "under the desk" glance: 
 - **Quick Shift** — temporary daily overrides: reorder, add/remove classes, or override durations for a single day
 - **Shift Rotation Engine** — automated 2-week / custom shift rotation across the school year with an 8-week preview
 
-### 🏖️ Holiday's and Break's
+### 🏖️ Holidays and Breaks
 - Configurable **Winter Break** and **Summer Break** date boundary ranges (from–to dates) integrated into schedule and calendar logic
 - **Permanent & Recurring Holidays**: Support for adding, viewing, and removing fixed annual/recurring holidays (e.g. fixed month/day holidays)
 - **Automatic Non-School Day Detection**: Displays custom day-off tags ("Holiday", "Absent", "Break") and pending reminders on non-school days
