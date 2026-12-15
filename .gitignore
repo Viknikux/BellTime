@@ -19,6 +19,10 @@ local.properties
 /local.properties
 *.keystore
 *.jks
+*.png
+
+# Website folder
+website/
 
 # Temporary artifacts & scratch scripts
 .artifacts/
