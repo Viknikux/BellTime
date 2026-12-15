@@ -105,7 +105,7 @@ This project is licensed under the **GNU General Public License v3.0** — see t
 
 ## 📦 Distribution
 
-BellTime is distributed via **Google Play**, **GitHub**, and **F-Droid**.
+BellTime is distributed via **Google Play** and **GitHub**
 
 ## 📧 Contact
 
