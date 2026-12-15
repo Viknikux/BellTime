@@ -180,100 +180,162 @@ fun FocusTimerScreen(
     ) { padding ->
         BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
             val focusViewportHeight = maxHeight
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .heightIn(min = focusViewportHeight)
-                    .padding(horizontal = if (showHeader) 20.dp else 0.dp, vertical = if (showHeader) 12.dp else 0.dp),
-                verticalArrangement = if (activeSession != null || !showHeader) Arrangement.Center else Arrangement.spacedBy(18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-            if (!showHeader && selectedReminder == null) {
-                OutlinedButton(
-                    onClick = { showReminderPicker = true },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Icon(Icons.Rounded.Link, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Link a reminder")
-                }
-            }
-
-            // Selected Reminder Banner (if linked)
-            selectedReminder?.let { reminder ->
-                OutlinedCard(
-                    onClick = { showReminderPicker = true },
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Link,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Linked Task",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = reminder.title,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        TextButton(onClick = { selectedReminderId = null }) {
-                            Text("Unlink")
-                        }
-                    }
-                }
-            }
-
             if (activeSession != null) {
-                // ACTIVE TIMER VIEW WITH M3 EXPRESSIVE TIMER RING
-                ExpressiveActiveFocusSection(
-                    session = activeSession,
-                    remainingMillis = state.remainingMillis,
-                    onAction = viewModel::dispatchAction
-                )
-            } else {
-                // IDLE TIMER CONFIGURATION VIEW
-                // Quick Presets
-                Text(
-                    text = "Timer Presets",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.align(Alignment.Start)
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = if (showHeader) 20.dp else 0.dp, vertical = if (showHeader) 12.dp else 0.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    listOf(
-                        "25m Focus" to Pair(25, 5),
-                        "50m Focus" to Pair(50, 10),
-                        "15m Sprint" to Pair(15, 3)
-                    ).forEach { (label, times) ->
-                        FilterChip(
-                            selected = workText == times.first.toString() && shortText == times.second.toString(),
-                            onClick = {
-                                workText = times.first.toString()
-                                shortText = times.second.toString()
-                            },
-                            label = { Text(label) },
-                            modifier = Modifier.weight(1f)
+                    if (!showHeader && selectedReminder == null) {
+                        OutlinedButton(
+                            onClick = { showReminderPicker = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Icon(Icons.Rounded.Link, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Link a reminder")
+                        }
+                    }
+
+                    selectedReminder?.let { reminder ->
+                        OutlinedCard(
+                            onClick = { showReminderPicker = true },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Link,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Linked Task",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = reminder.title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                TextButton(onClick = { selectedReminderId = null }) {
+                                    Text("Unlink")
+                                }
+                            }
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ExpressiveActiveFocusSection(
+                            session = activeSession,
+                            remainingMillis = state.remainingMillis,
+                            onAction = viewModel::dispatchAction
                         )
                     }
                 }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .heightIn(min = focusViewportHeight)
+                        .padding(horizontal = if (showHeader) 20.dp else 0.dp, vertical = if (showHeader) 12.dp else 0.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    if (!showHeader && selectedReminder == null) {
+                        OutlinedButton(
+                            onClick = { showReminderPicker = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Icon(Icons.Rounded.Link, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Link a reminder")
+                        }
+                    }
+
+                    selectedReminder?.let { reminder ->
+                        OutlinedCard(
+                            onClick = { showReminderPicker = true },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Link,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Linked Task",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = reminder.title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                TextButton(onClick = { selectedReminderId = null }) {
+                                    Text("Unlink")
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+
+                    // IDLE TIMER CONFIGURATION VIEW
+                    // Quick Presets
+                    Text(
+                        text = "Timer Presets",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.align(Alignment.Start)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            "25m Focus" to Pair(25, 5),
+                            "50m Focus" to Pair(50, 10),
+                            "15m Sprint" to Pair(15, 3)
+                        ).forEach { (label, times) ->
+                            FilterChip(
+                                selected = workText == times.first.toString() && shortText == times.second.toString(),
+                                onClick = {
+                                    workText = times.first.toString()
+                                    shortText = times.second.toString()
+                                },
+                                label = { Text(label) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
 
                 Card(
                     shape = RoundedCornerShape(24.dp),

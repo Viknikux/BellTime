@@ -17,14 +17,13 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet">
 <script>try{var t=localStorage.getItem('theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme='light'}</script>
-<link rel="stylesheet" href="/assets/style.css?v=4">
+<link rel="stylesheet" href="/assets/style.css?v=6">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<div class="announce" role="status">
-  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2.5v19a1 1 0 0 0 1.5.86l15-9.5a1 1 0 0 0 0-1.72l-15-9.5A1 1 0 0 0 5 2.5Z"/></svg>
-  <span>Coming to Google Play soon</span>
-</div>
+<a class="announce" href="/testers">
+  <span>Official early access testing available —</span> <span class="go">Get In <i aria-hidden="true">→</i></span>
+</a>
 <header class="bar">
   <div class="wrap">
     <a class="brand" href="/" aria-label="BellTime home"><span class="glyph" aria-hidden="true"></span>BellTime</a>
@@ -43,7 +42,7 @@
   <section class="hero">
     <div class="wrap">
       <div>
-        <h1 class="display">Know exactly how long is left in class.</h1>
+        <h1 class="display">Know exactly how long is left in class. <span class="accent">At a Glance</span></h1>
         <p class="lead">BellTime is a native, offline-first, ad-free Android app for students. A persistent countdown, a home-screen widget and a clean dashboard show what class is on, which room you’re in and what’s next.</p>
         <div class="actions">
           <a class="btn btn-filled" href="https://github.com/viknikux/belltime" rel="noopener">
@@ -59,7 +58,6 @@
           <li>No account</li><li>No ads</li><li>No analytics</li><li>No internet required</li>
         </ul>
       </div>
-      <div class="motif" aria-hidden="true"><span class="glyph"></span></div>
     </div>
   </section>
 
@@ -68,7 +66,7 @@
       <h2>Built for the “under the desk” glance</h2>
       <p class="sub">Everything a school day needs, stored on your device.</p>
       <div class="grid">
-        <article class="card wide">
+        <article class="card">
           <div class="chip" aria-hidden="true">⌛</div>
           <h3>Live class countdown</h3>
           <p>A Material 3 Expressive dashboard with a real-time 1-second countdown.</p>
@@ -93,6 +91,11 @@
           <div class="chip" aria-hidden="true">🔊</div>
           <h3>Sound &amp; DND automation</h3>
           <p>Switches to Do Not Disturb, Silent or Vibrate during school hours, then restores your previous or preset sound state.</p>
+        </article>
+        <article class="card">
+          <div class="chip" aria-hidden="true">🏖️</div>
+          <h3>Holidays &amp; Breaks</h3>
+          <p>Automatic AI import for every holiday, winter break and summer break, for every country.</p>
         </article>
         <article class="card">
           <div class="chip" aria-hidden="true">🎨</div>
@@ -146,6 +149,7 @@
   <div class="wrap">
     <p>© 2026 VikNikUX · Open source under GPL-3.0</p>
     <nav aria-label="Footer">
+      <a href="/testers">Become a tester</a>
       <a href="/privacypolicy">Privacy Policy</a>
       <a href="https://github.com/viknikux/belltime">GitHub</a>
       <a href="https://me.viknikux.workers.dev">VikNikUX</a>
@@ -153,6 +157,6 @@
     </nav>
   </div>
 </footer>
-<script src="/assets/theme.js?v=3"></script>
+<script src="/assets/theme.js?v=6"></script>
 </body>
 </html>

@@ -783,7 +783,8 @@ fun OnboardingScreen(
 
                                 ExposedDropdownMenuBox(
                                     expanded = expanded,
-                                    onExpandedChange = { expanded = !expanded }
+                                    onExpandedChange = { expanded = !expanded },
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
                                     OutlinedTextField(
                                         value = selectedSub.name,
@@ -798,7 +799,8 @@ fun OnboardingScreen(
                                     )
                                     ExposedDropdownMenu(
                                         expanded = expanded,
-                                        onDismissRequest = { expanded = false }
+                                        onDismissRequest = { expanded = false },
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
                                         state.existingSubjects.forEach { sub ->
                                             DropdownMenuItem(
@@ -806,7 +808,8 @@ fun OnboardingScreen(
                                                 onClick = {
                                                     onSlotSubjectIdChanged(sub.id)
                                                     expanded = false
-                                                }
+                                                },
+                                                modifier = Modifier.fillMaxWidth()
                                             )
                                         }
                                     }

@@ -235,15 +235,18 @@ private fun rememberGyroHighlightPhase(active: Boolean): Float {
                             val x = event.values.getOrElse(0) { 0f }
                             val y = event.values.getOrElse(1) { 0f }
                             val z = event.values.getOrElse(2) { 9.81f }
-                            -atan2(x, sqrt(y * y + z * z)) + atan2(y, z) * 0.45f
+                            val roll = atan2(x.toDouble(), sqrt((y * y + z * z).toDouble())).toFloat()
+                            val pitch = atan2(y.toDouble(), z.toDouble()).toFloat()
+                            roll + pitch * 0.5f
                         } else {
                             val matrix = FloatArray(9)
                             val orientation = FloatArray(3)
                             SensorManager.getRotationMatrixFromVector(matrix, event.values)
                             SensorManager.getOrientation(matrix, orientation)
-                            // Android's positive roll moves the highlight opposite to the
-                            // screen-facing tilt direction, so invert the lateral roll axis.
-                            -orientation[2] + orientation[1] * 0.55f + orientation[0] * 0.18f
+                            // Primary device tilt axes: orientation[2] = roll (horizontal tilt on X-axis), orientation[1] = pitch (vertical tilt on Y-axis)
+                            val pitch = orientation[1]
+                            val roll = orientation[2]
+                            roll + pitch * 0.5f
                         }
                         val raw = ((angle / (2f * Math.PI.toFloat()) + 0.5f) % 1f + 1f) % 1f
                         val previous = phase.floatValue

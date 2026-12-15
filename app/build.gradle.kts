@@ -15,8 +15,8 @@ android {
         applicationId = "com.viknikux.belltime"
         minSdk = 23
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.80"
+        versionCode = 3
+        versionName = "0.81"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
