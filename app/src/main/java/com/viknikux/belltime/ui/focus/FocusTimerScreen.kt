@@ -179,66 +179,66 @@ fun FocusTimerScreen(
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             if (activeSession != null) {
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = if (showHeader) 20.dp else 0.dp, vertical = if (showHeader) 12.dp else 0.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    contentAlignment = Alignment.Center
                 ) {
-                    if (!showHeader && selectedReminder == null) {
-                        OutlinedButton(
-                            onClick = { showReminderPicker = true },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp)
-                        ) {
-                            Icon(Icons.Rounded.Link, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Link a reminder")
-                        }
-                    }
-
-                    selectedReminder?.let { reminder ->
-                        OutlinedCard(
-                            onClick = { showReminderPicker = true },
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        if (!showHeader && selectedReminder == null) {
+                            OutlinedButton(
+                                onClick = { showReminderPicker = true },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Link,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Linked Task",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = reminder.title,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                                TextButton(onClick = { selectedReminderId = null }) {
-                                    Text("Unlink")
-                                }
+                                Icon(Icons.Rounded.Link, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Link a reminder")
                             }
                         }
-                    }
 
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .weight(1f),
-                        contentAlignment = Alignment.Center
-                    ) {
+                        selectedReminder?.let { reminder ->
+                            OutlinedCard(
+                                onClick = { showReminderPicker = true },
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Link,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Linked Task",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = reminder.title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                    TextButton(onClick = { selectedReminderId = null }) {
+                                        Text("Unlink")
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(16.dp))
+                        }
+
                         ExpressiveActiveFocusSection(
                             session = activeSession,
                             remainingMillis = state.remainingMillis,

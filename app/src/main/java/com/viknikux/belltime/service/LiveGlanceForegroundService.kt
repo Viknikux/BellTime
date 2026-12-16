@@ -178,7 +178,10 @@ class LiveGlanceForegroundService : Service() {
         val (title, text, remainingSeconds, progress) = when (periodState) {
             is PeriodState.InClass -> {
                 val subjectName = periodState.subject?.name ?: "Current Period"
-                val t = "${periodState.remainingMinutes} min left • $subjectName"
+                val totalSecs = (periodState.remainingMinutes * 60 + periodState.remainingSeconds).coerceAtLeast(0)
+                val mins = totalSecs / 60
+                val secs = totalSecs % 60
+                val t = "${mins}m ${secs}s left • $subjectName"
 
                 val nextSub = periodState.nextSubjectName
                 val nextLoc = periodState.nextClassroom
@@ -187,10 +190,13 @@ class LiveGlanceForegroundService : Service() {
                 } else {
                     "Last class of the day"
                 }
-                NotificationDetails(t, nextText, periodState.remainingMinutes * 60 + periodState.remainingSeconds, periodState.elapsedPercentage)
+                NotificationDetails(t, nextText, totalSecs, periodState.elapsedPercentage)
             }
             is PeriodState.InBreak -> {
-                val t = "${periodState.remainingMinutes} min left • Break"
+                val totalSecs = (periodState.remainingMinutes * 60 + periodState.remainingSeconds).coerceAtLeast(0)
+                val mins = totalSecs / 60
+                val secs = totalSecs % 60
+                val t = "${mins}m ${secs}s left • Break"
                 val nextSub = periodState.nextSubjectName
                 val nextLoc = periodState.nextClassroom
                 val nextText = if (nextSub != null) {
@@ -198,7 +204,7 @@ class LiveGlanceForegroundService : Service() {
                 } else {
                     "Classes finished"
                 }
-                NotificationDetails(t, nextText, periodState.remainingMinutes * 60 + periodState.remainingSeconds, periodState.elapsedPercentage)
+                NotificationDetails(t, nextText, totalSecs, periodState.elapsedPercentage)
             }
             else -> NotificationDetails("BellTime", "Live Timetable & Countdown", 0, 0f)
         }

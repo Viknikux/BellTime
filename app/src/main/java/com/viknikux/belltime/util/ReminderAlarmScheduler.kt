@@ -21,35 +21,48 @@ object ReminderAlarmScheduler {
         val explicitOffDates = dateOverrides
             .filter { SchoolDayStatusResolver.isExplicitNonSchoolOverride(it) }
             .mapTo(mutableSetOf()) { it.dateIso }
+
         reminders.forEach { reminder ->
-            val pendingIntent = pendingIntent(context, reminder.id)
-            alarmManager.cancel(pendingIntent)
+            // Cancel all potential alarms for this reminder (indices 0 to 10)
+            for (i in 0..10) {
+                val pi = pendingIntentForOffset(context, reminder.id, i)
+                alarmManager.cancel(pi)
+            }
+
             val reminderDate = TimeUtils.getTodayIsoDate(reminder.dueDateMillis)
             if (reminderDate in explicitOffDates) {
                 ReminderAlarmReceiver.cancelNotification(context, reminder.id)
                 return@forEach
             }
             if (settings?.reminderNotificationsEnabled != false && !reminder.isCompleted) {
-                val alertAt = reminder.dueDateMillis - reminder.remindBeforeMinutes.coerceIn(0, 10_080) * 60_000L
-                if (alertAt <= System.currentTimeMillis()) return@forEach
-                try {
-                    val exactAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
-                    if (exactAllowed) alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alertAt, pendingIntent)
-                    else alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alertAt, pendingIntent)
-                } catch (_: SecurityException) {
-                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alertAt, pendingIntent)
+                val offsets = reminder.getAlertOffsetsMinutes()
+                val targetOffsets = if (offsets.isNotEmpty()) offsets else listOf(reminder.remindBeforeMinutes)
+                targetOffsets.distinct().forEachIndexed { index, offset ->
+                    val alertAt = reminder.dueDateMillis - offset.coerceIn(0, 10_080) * 60_000L
+                    if (alertAt > System.currentTimeMillis()) {
+                        val pi = pendingIntentForOffset(context, reminder.id, index)
+                        try {
+                            val exactAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
+                            if (exactAllowed) alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alertAt, pi)
+                            else alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alertAt, pi)
+                        } catch (_: SecurityException) {
+                            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alertAt, pi)
+                        }
+                    }
                 }
             }
         }
     }
 
-    fun pendingIntent(context: Context, reminderId: Long): PendingIntent = PendingIntent.getBroadcast(
+    private fun pendingIntentForOffset(context: Context, reminderId: Long, offsetIndex: Int): PendingIntent = PendingIntent.getBroadcast(
         context,
-        reminderId.toInt(),
+        (reminderId * 100 + offsetIndex).toInt(),
         Intent(context, ReminderAlarmReceiver::class.java).apply {
             action = ReminderAlarmReceiver.ACTION_REMINDER_DUE
             putExtra(ReminderAlarmReceiver.EXTRA_REMINDER_ID, reminderId)
         },
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
+
+    fun pendingIntent(context: Context, reminderId: Long): PendingIntent = pendingIntentForOffset(context, reminderId, 0)
 }

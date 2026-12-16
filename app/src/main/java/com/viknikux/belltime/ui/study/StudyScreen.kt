@@ -932,7 +932,7 @@ private fun ReminderEditorDialog(
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("+ Add Reminder Time")
+                    Text("Add Reminder Time")
                 }
 
                 if (alertTimesList.isNotEmpty()) {

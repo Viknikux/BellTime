@@ -2,9 +2,14 @@ package com.viknikux.belltime.ui.navigation
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
@@ -354,6 +359,7 @@ fun FloatingPillNavigationBar(
     animatedNavBarOffset: Float,
     onTabSelected: (NavKey) -> Unit,
     isDocked: Boolean = false,
+    isQuickShiftActive: Boolean = false,
     disableAnimations: Boolean = false,
     appearance: String = "TRANSPARENT",
     hapticsEnabled: Boolean = true,
@@ -372,6 +378,17 @@ fun FloatingPillNavigationBar(
     val context = LocalContext.current
     val density = LocalDensity.current
     val pillOffsetDp = with(density) { (-animatedNavBarOffset).toDp() }
+
+    val qsPulseTransition = rememberInfiniteTransition(label = "qsPulseTransition")
+    val qsPulseScale by qsPulseTransition.animateFloat(
+        initialValue = 0.95f,
+        targetValue = 1.25f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "qsPulseScale"
+    )
 
     val navBarBottomPx = WindowInsets.navigationBars.getBottom(density)
     val navBarBottomDp = with(density) { navBarBottomPx.toDp() }
@@ -458,7 +475,13 @@ fun FloatingPillNavigationBar(
                 ) {
                     bottomNavItems.forEach { item ->
                         val selected = isNavItemSelected(item, currentKey)
-                        val contentColor = if (selected) MaterialTheme.colorScheme.primary else Color(0xFF92919D)
+                        val isQsTab = item.route == QuickShiftRoute
+                        val isPulseActive = isQsTab && isQuickShiftActive
+                        val contentColor = when {
+                            selected -> MaterialTheme.colorScheme.primary
+                            isPulseActive -> MaterialTheme.colorScheme.tertiary
+                            else -> Color(0xFF92919D)
+                        }
                         Column(
                             modifier = Modifier
                                 .weight(1f)
@@ -493,7 +516,19 @@ fun FloatingPillNavigationBar(
                                     .padding(horizontal = 13.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(item.icon, contentDescription = item.label, tint = contentColor, modifier = Modifier.size(19.dp))
+                                Icon(
+                                    item.icon,
+                                    contentDescription = item.label,
+                                    tint = contentColor,
+                                    modifier = Modifier
+                                        .size(19.dp)
+                                        .graphicsLayer {
+                                            if (isPulseActive) {
+                                                scaleX = qsPulseScale
+                                                scaleY = qsPulseScale
+                                            }
+                                        }
+                                )
                             }
                             Spacer(Modifier.height(2.dp))
                             Text(
@@ -759,11 +794,13 @@ fun FloatingPillNavigationBar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     bottomNavItems.forEachIndexed { index, item ->
+                        val isQsTab = item.route == QuickShiftRoute
+                        val isPulseActive = isQsTab && isQuickShiftActive
                         val highlighted = if (isGrabbed) previewIndex == index else targetIndex == index
-                        val targetContentColor = if (highlighted) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                        val targetContentColor = when {
+                            highlighted -> MaterialTheme.colorScheme.onPrimaryContainer
+                            isPulseActive -> MaterialTheme.colorScheme.tertiary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
                         }
                         val animatedContentColor by animateColorAsState(
                             targetValue = targetContentColor,
@@ -812,7 +849,14 @@ fun FloatingPillNavigationBar(
                                     imageVector = item.icon,
                                     contentDescription = item.label,
                                     tint = contentColor,
-                                    modifier = Modifier.size(with(density) { iconPx.toDp() })
+                                    modifier = Modifier
+                                        .size(with(density) { iconPx.toDp() })
+                                        .graphicsLayer {
+                                            if (isPulseActive) {
+                                                scaleX = qsPulseScale
+                                                scaleY = qsPulseScale
+                                            }
+                                        }
                                 )
                                 Spacer(Modifier.width(gapWidth))
                                 Box(

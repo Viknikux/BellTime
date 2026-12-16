@@ -230,6 +230,10 @@ fun BellTimeNavHost(
     val settingsViewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory())
     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
 
+    val dashboardViewModel: DashboardViewModel = viewModel(factory = DashboardViewModel.factory())
+    val dashboardState by dashboardViewModel.uiState.collectAsStateWithLifecycle()
+    val isQuickShiftActive = dashboardState.quickShiftActive != null
+
     val density = LocalDensity.current
     val navBarHeightPx = with(density) { 100.dp.toPx() }
     val isDocked = settingsState.navigationBarMode == "DOCKED"
@@ -357,10 +361,8 @@ fun BellTimeNavHost(
                 val key = toNavKey(rawKey)
                 when (key) {
                     is DashboardRoute -> NavEntry(rawKey) {
-                        val dashboardViewModel: DashboardViewModel = viewModel(factory = DashboardViewModel.factory())
-                        val state by dashboardViewModel.uiState.collectAsStateWithLifecycle()
                         DashboardScreen(
-                            state = state,
+                            state = dashboardState,
                             onNavigateToQuickShift = { backStack.add(QuickShiftRoute) },
                             onNavigateToOnboarding = { backStack.add(OnboardingRoute) },
                             onToggleReminderCompletion = { reminder -> dashboardViewModel.toggleReminderCompletion(reminder) },
@@ -655,6 +657,7 @@ fun BellTimeNavHost(
                     }
                 },
                 isDocked = isDocked,
+                isQuickShiftActive = isQuickShiftActive,
                 disableAnimations = settingsState.disableAnimations,
                 appearance = settingsState.navigationBarAppearance,
                 hapticsEnabled = settingsState.navigationBarHaptics,

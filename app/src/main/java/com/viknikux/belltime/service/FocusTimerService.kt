@@ -230,15 +230,41 @@ class FocusTimerService : Service() {
         }
         val title = if (session == null) "BellTime Focus Timer" else "$phase · ${session.subjectName}".trimEnd(' ', '·')
         val task = session?.taskTitle.orEmpty()
+        
+        val remainingMillis = when (session?.status) {
+            "RUNNING" -> (session.phaseEndsAtMillis - System.currentTimeMillis()).coerceAtLeast(0L)
+            "PAUSED" -> session.pausedRemainingMillis.coerceAtLeast(0L)
+            else -> 0L
+        }
+        val totalSecs = (remainingMillis / 1000L).coerceAtLeast(0L)
+        val mins = totalSecs / 60L
+        val secs = totalSecs % 60L
+        val timeText = "${mins}m ${secs}s left"
+
+        val totalDuration = session?.phaseDurationMillis?.coerceAtLeast(1L) ?: 1L
+        val elapsed = (totalDuration - remainingMillis).coerceIn(0L, totalDuration)
+        val progress = (elapsed.toFloat() / totalDuration.toFloat()).coerceIn(0f, 1f)
+        val progressValue = (progress * 1000).toInt()
+
+        val contentText = buildString {
+            if (task.isNotBlank()) append("$task • ")
+            append(timeText)
+        }
+
         val builder = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle(title)
-            .setContentText(if (task.isNotBlank()) task else "Focus session active")
+            .setContentText(if (session?.status == "PAUSED") "Paused · $timeText remaining" else contentText)
             .setContentIntent(openIntent)
             .setCategory(Notification.CATEGORY_PROGRESS)
             .setOngoing(session?.status == "RUNNING" || session?.status == "PAUSED")
             .setOnlyAlertOnce(!alert)
             .setShowWhen(true)
+
+        if (session?.status == "RUNNING" || session?.status == "PAUSED") {
+            builder.setProgress(1000, progressValue, false)
+        }
+
         if (session?.status == "RUNNING") {
             builder.setWhen(session.phaseEndsAtMillis).setUsesChronometer(true).also {
                 // Countdown orientation is API 24+; NotificationCompat ignores it silently below that.
@@ -246,7 +272,7 @@ class FocusTimerService : Service() {
             }
         } else if (session?.status == "PAUSED") {
             val millis = session.pausedRemainingMillis.coerceAtLeast(0L)
-            builder.setWhen(nowPlus(millis)).setUsesChronometer(false).setContentText("Paused · ${formatMillis(millis)} remaining")
+            builder.setWhen(nowPlus(millis)).setUsesChronometer(false)
         }
         if (session?.status == "RUNNING" || session?.status == "PAUSED") {
             builder.addAction(action(

@@ -190,14 +190,7 @@ class DashboardViewModel(
                 TimeUtils.getTodayIsoDate(reminder.dueDateMillis) == todayIso
             }
 
-            val isOffHoursOrNonSchoolDay = nonSchoolStatus != null || periodState is PeriodState.OffHours
-            val relevantReminders = if (isOffHoursOrNonSchoolDay) {
-                reminders
-            } else {
-                todayReminders
-            }
-
-            val todaysRemindersWithPeriod = relevantReminders.map { reminder ->
+            val todaysRemindersWithPeriod = todayReminders.map { reminder ->
                 val periodNum = reminder.linkedPeriodIndex ?: adjustedItems.firstOrNull { item ->
                     (reminder.subjectId != null && reminder.subjectId == item.subjectId) ||
                     (reminder.subjectId == null && item.subject != null && reminder.title.contains(item.subject.name, ignoreCase = true))

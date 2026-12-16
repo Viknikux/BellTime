@@ -449,6 +449,7 @@ object BtbBackupManager {
                 put("id", rotation.id)
                 put("rotationType", rotation.rotationType)
                 put("currentShift", rotation.currentShift)
+                put("activeShift", rotation.currentShift)
                 put("shiftStartDateMillis", rotation.shiftStartDateMillis)
                 if (rotation.shiftEndDateMillis != null) {
                     put("shiftEndDateMillis", rotation.shiftEndDateMillis)
@@ -501,6 +502,15 @@ object BtbBackupManager {
                     put("reminderNotificationsEnabled", savedSettings.reminderNotificationsEnabled)
                     put("defaultReminderLeadMinutes", savedSettings.defaultReminderLeadMinutes)
                     put("onboardingCompleted", savedSettings.onboardingCompleted)
+                    put("winterBreakStart", savedSettings.winterBreakStartIso)
+                    put("winterBreakStartIso", savedSettings.winterBreakStartIso)
+                    put("winterBreakEnd", savedSettings.winterBreakEndIso)
+                    put("winterBreakEndIso", savedSettings.winterBreakEndIso)
+                    put("summerBreakStart", savedSettings.summerBreakStartIso)
+                    put("summerBreakStartIso", savedSettings.summerBreakStartIso)
+                    put("summerBreakEnd", savedSettings.summerBreakEndIso)
+                    put("summerBreakEndIso", savedSettings.summerBreakEndIso)
+                    put("permanentHolidays", savedSettings.permanentHolidays)
                 }
                 put("developerModeEnabled", developerBackup.developerModeEnabled)
                 put("developerModeUnlocked", developerBackup.developerModeUnlocked)
@@ -517,16 +527,21 @@ object BtbBackupManager {
                 put("winterBreak", JSONObject().apply {
                     put("startDate", savedSettings.winterBreakStartIso)
                     put("endDate", savedSettings.winterBreakEndIso)
+                    put("winterBreakStart", savedSettings.winterBreakStartIso)
+                    put("winterBreakEnd", savedSettings.winterBreakEndIso)
                 })
                 put("summerBreak", JSONObject().apply {
                     put("startDate", savedSettings.summerBreakStartIso)
                     put("endDate", savedSettings.summerBreakEndIso)
+                    put("summerBreakStart", savedSettings.summerBreakStartIso)
+                    put("summerBreakEnd", savedSettings.summerBreakEndIso)
                 })
                 put("permanentHolidays", JSONArray().apply {
                     holidays.forEach { holiday ->
                         put(JSONObject().put("date", holiday.date).put("name", holiday.name))
                     }
                 })
+                put("rawPermanentHolidays", savedSettings.permanentHolidays)
             })
         }
 
@@ -742,7 +757,7 @@ object BtbBackupManager {
             rotation = ShiftRotation(
                 id = rotObj.optLong("id", 1L),
                 rotationType = rotObj.optString("rotationType", "2-WEEK"),
-                currentShift = rotObj.optInt("currentShift", 1),
+                currentShift = rotObj.optInt("currentShift", rotObj.optInt("activeShift", 1)),
                 shiftStartDateMillis = rotObj.optLong("shiftStartDateMillis", System.currentTimeMillis()),
                 shiftEndDateMillis = if (rotObj.has("shiftEndDateMillis")) rotObj.optLong("shiftEndDateMillis") else null
             )
@@ -806,10 +821,10 @@ object BtbBackupManager {
                 reminderNotificationsEnabled = setObj.optBoolean("reminderNotificationsEnabled", true),
                 defaultReminderLeadMinutes = setObj.optInt("defaultReminderLeadMinutes", 0).coerceIn(0, 10_080),
                 onboardingCompleted = setObj.optBoolean("onboardingCompleted", false),
-                winterBreakStartIso = setObj.optString("winterBreakStartIso", ""),
-                winterBreakEndIso = setObj.optString("winterBreakEndIso", ""),
-                summerBreakStartIso = setObj.optString("summerBreakStartIso", ""),
-                summerBreakEndIso = setObj.optString("summerBreakEndIso", ""),
+                winterBreakStartIso = setObj.optString("winterBreakStartIso", setObj.optString("winterBreakStart", "")),
+                winterBreakEndIso = setObj.optString("winterBreakEndIso", setObj.optString("winterBreakEnd", "")),
+                summerBreakStartIso = setObj.optString("summerBreakStartIso", setObj.optString("summerBreakStart", "")),
+                summerBreakEndIso = setObj.optString("summerBreakEndIso", setObj.optString("summerBreakEnd", "")),
                 permanentHolidays = setObj.optString("permanentHolidays", "")
             )
         }
@@ -824,14 +839,15 @@ object BtbBackupManager {
                 val legacySettings = root.optJSONObject("appSettings")
                 if (legacySettings != null && listOf(
                         "winterBreakStartIso", "winterBreakEndIso", "summerBreakStartIso",
-                        "summerBreakEndIso", "permanentHolidays"
+                        "summerBreakEndIso", "permanentHolidays",
+                        "winterBreakStart", "winterBreakEnd", "summerBreakStart", "summerBreakEnd"
                     ).any(legacySettings::has)
                 ) {
                     AcademicCalendarDates(
-                        winterStartDate = legacySettings.optString("winterBreakStartIso", ""),
-                        winterEndDate = legacySettings.optString("winterBreakEndIso", ""),
-                        summerStartDate = legacySettings.optString("summerBreakStartIso", ""),
-                        summerEndDate = legacySettings.optString("summerBreakEndIso", ""),
+                        winterStartDate = legacySettings.optString("winterBreakStartIso", legacySettings.optString("winterBreakStart", "")),
+                        winterEndDate = legacySettings.optString("winterBreakEndIso", legacySettings.optString("winterBreakEnd", "")),
+                        summerStartDate = legacySettings.optString("summerBreakStartIso", legacySettings.optString("summerBreakStart", "")),
+                        summerEndDate = legacySettings.optString("summerBreakEndIso", legacySettings.optString("summerBreakEnd", "")),
                         permanentHolidays = AcademicCalendarJsonParser.parseStoredPermanentHolidays(
                             legacySettings.optString("permanentHolidays", "")
                         )

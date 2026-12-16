@@ -167,9 +167,8 @@ fun DashboardScreen(
 
             if (state.todaysReminders.isNotEmpty()) {
                 item {
-                    val isNonSchoolOrOffHours = state.nonSchoolDayStatus != null || state.periodState is PeriodState.OffHours
                     Text(
-                        text = if (isNonSchoolOrOffHours) "Pending Reminders:" else "Reminders for today:",
+                        text = "Today's Reminders",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -217,13 +216,32 @@ fun DashboardScreen(
             if (state.nonSchoolDayStatus == null) {
             // Bottom Section Header: Remaining Classes
             item {
-                Text(
-                    text = "Today's Schedule",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(top = 8.dp)
-                )
+                ) {
+                    Text(
+                        text = "Today's Schedule",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (state.quickShiftActive != null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = "Adjusted",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
             }
 
             if (state.todaysSchedule.isEmpty()) {
@@ -1012,14 +1030,11 @@ fun QuickShiftSection(
     showIntroBanner: Boolean = true,
     onDismissBanner: () -> Unit = {}
 ) {
-    if (quickShiftActive == null && !showIntroBanner) return
+    if (quickShiftActive != null || !showIntroBanner) return
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (quickShiftActive != null)
-                MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)
-            else
-                MaterialTheme.colorScheme.surfaceContainerHigh
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
         ),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -1037,14 +1052,14 @@ fun QuickShiftSection(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = if (quickShiftActive != null) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(38.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.ElectricBolt,
                             contentDescription = "Quick Shift",
-                            tint = if (quickShiftActive != null) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onPrimary,
+                            tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -1052,56 +1067,37 @@ fun QuickShiftSection(
 
                 Column {
                     Text(
-                        text = if (quickShiftActive != null) "Active Today Override" else "Quick Shift Adjuster",
+                        text = "Quick Shift Adjuster",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = if (quickShiftActive != null) {
-                            val offset = quickShiftActive.quickShiftMinutes
-                            when {
-                                offset < 0 -> "Classes shortened ${-offset} min each"
-                                offset > 0 -> "Classes lengthened $offset min each"
-                                else -> "Today's schedule adjusted"
-                            }
-                        } else {
-                            "Shift or modify today's timetable instantly"
-                        },
+                        text = "Shift or modify today's timetable instantly",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            if (quickShiftActive != null) {
-                IconButton(onClick = onClearQuickShift) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onDismissBanner) {
                     Icon(
                         imageVector = Icons.Rounded.Clear,
-                        contentDescription = "Reset Quick Shift",
-                        tint = MaterialTheme.colorScheme.error
+                        contentDescription = "Dismiss QuickShift introduction",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onDismissBanner) {
-                        Icon(
-                            imageVector = Icons.Rounded.Clear,
-                            contentDescription = "Dismiss QuickShift introduction",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    FilledTonalButton(
-                        onClick = onNavigateToQuickShift,
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = "Adjust",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                FilledTonalButton(
+                    onClick = onNavigateToQuickShift,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "Adjust",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }

@@ -100,8 +100,14 @@ object AcademicCalendarJsonParser {
 
     private fun parseRange(range: JSONObject?, label: String): Pair<String, String> {
         if (range == null) throw IllegalArgumentException("Missing '$label' object.")
-        val start = range.optString("startDate").trim()
-        val end = range.optString("endDate").trim()
+        val start = range.optString("startDate")
+            .ifBlank { range.optString("${label}Start") }
+            .ifBlank { range.optString("start") }
+            .trim()
+        val end = range.optString("endDate")
+            .ifBlank { range.optString("${label}End") }
+            .ifBlank { range.optString("end") }
+            .trim()
         if (start.isBlank() && end.isBlank()) return "" to ""
         if (start.isBlank() || end.isBlank()) {
             throw IllegalArgumentException("$label must include both startDate and endDate, or leave both empty.")
