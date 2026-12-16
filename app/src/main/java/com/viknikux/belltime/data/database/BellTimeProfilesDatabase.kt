@@ -14,7 +14,7 @@ import kotlinx.coroutines.runBlocking
 
 @Database(
     entities = [ScheduleProfile::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class BellTimeProfilesDatabase : RoomDatabase() {
@@ -66,6 +66,7 @@ abstract class BellTimeProfilesDatabase : RoomDatabase() {
                     "belltime_profiles_master.db"
                 )
                     .addMigrations(MIGRATION_1_2)
+                    .fallbackToDestructiveMigration(true)
                     .build()
 
                 try {
