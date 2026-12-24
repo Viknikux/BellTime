@@ -202,13 +202,13 @@ class TimetableViewModel(
             !reminder.isCompleted && TimeUtils.getTodayIsoDate(reminder.dueDateMillis) == todayIso
         }
 
+        val matchedScheduleItemIds = com.viknikux.belltime.ui.dashboard.computeHighlightedScheduleItemIds(
+            items = resolvedItems,
+            reminders = todayRemindersList
+        )
+
         val resolvedItemsWithReminders = resolvedItems.map { item ->
-            val hasReminder = todayRemindersList.any { reminder ->
-                (reminder.subjectId != null && reminder.subjectId == item.subjectId) ||
-                (reminder.linkedDayOfWeek == item.dayOfWeek && reminder.linkedPeriodIndex == item.periodIndex) ||
-                (reminder.subjectId == null && item.subject != null && reminder.title.contains(item.subject.name, ignoreCase = true))
-            }
-            item.copy(hasReminderDueToday = hasReminder)
+            item.copy(hasReminderDueToday = item.id in matchedScheduleItemIds)
         }
 
         val filteredItems = resolvedItemsWithReminders.filter { resolved ->
@@ -318,12 +318,38 @@ class TimetableViewModel(
                     subjectRepository.insertSubject(subject)
                 } else {
                     subjectRepository.updateSubject(subject)
+                    syncSubjectInTodayQuickShift(subject)
                 }
                 refreshWidgets()
             } catch (e: Exception) {
                 e.printStackTrace()
             }
         }
+    }
+
+    private suspend fun syncSubjectInTodayQuickShift(subject: Subject) {
+        val todayIso = TimeUtils.getTodayIsoDate(DeveloperClock.nowMillis())
+        val quickShift = quickShiftRepository.getQuickShiftForDateSync(todayIso) ?: return
+        val json = quickShift.overrideScheduleJson?.takeIf { it.isNotBlank() } ?: return
+        val updatedJson = runCatching {
+            val root = org.json.JSONObject(json)
+            val subjectsArr = root.optJSONArray("subjects") ?: return@runCatching null
+            var changed = false
+            for (i in 0 until subjectsArr.length()) {
+                val obj = subjectsArr.optJSONObject(i) ?: continue
+                val idMatches = obj.optString("id") == subject.id.toString()
+                if (idMatches) {
+                    obj.put("name", subject.name)
+                    obj.put("colorHex", subject.colorHex)
+                    obj.put("classroom", subject.classroom)
+                    obj.put("teacher", subject.teacher)
+                    obj.put("note", subject.note)
+                    changed = true
+                }
+            }
+            if (changed) root.toString() else null
+        }.getOrNull() ?: return
+        quickShiftRepository.saveQuickShiftForDate(quickShift.copy(overrideScheduleJson = updatedJson))
     }
 
     fun saveScheduleSlot(item: ScheduleItem) {

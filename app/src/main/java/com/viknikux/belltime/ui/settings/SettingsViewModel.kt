@@ -36,7 +36,12 @@ data class SettingsUiState(
     val widgetBackgroundColor: String = "SYSTEM",
     val navigationBarMode: String = "FLOATING",
     val disableAnimations: Boolean = false,
-    val navigationBarAppearance: String = "TRANSPARENT",
+    val disableNavBarAutohide: Boolean = false,
+    val liquidGlassDistortionStrength: Float = 1.0f,
+    val glassReflectionStrength: Float = 1.0f,
+    val glassReflectionSensitivity: Float = 1.0f,
+    val liquidGlassBounciness: Float = 0.5f,
+    val navigationBarAppearance: String = "GLASSMORPHISM",
     val navigationBarHaptics: Boolean = true,
     val hapticStrength: String = "MEDIUM",
     val isGaussianBlurEnabled: Boolean = true,
@@ -94,15 +99,19 @@ class SettingsViewModel(
 
     private fun loadSettings() {
         viewModelScope.launch {
-            val settings = settingsRepository.getSettingsSync() ?: AppSettings()
-            val normalizedPillStyle = when (settings.pillStyle.uppercase()) {
+            settingsRepository.settings.collect { loaded ->
+                val settings = loaded ?: AppSettings()
+                val normalizedPillStyle = when (settings.pillStyle.uppercase()) {
                 "SQUIRCLE", "ROUNDED" -> "SQUIRCLE"
                 "RECTANGLE", "COMPACT" -> "RECTANGLE"
                 else -> "PILL"
             }
             val normalizedBarMode = if (settings.navigationBarMode == "DOCKED") "DOCKED" else "FLOATING"
             val storedAppearance = settings.navigationBarAppearance.uppercase()
-            val normalizedAppearance = if (normalizedBarMode == "DOCKED" && storedAppearance == "GLASSMORPHISM") {
+            val normalizedAppearance = if (
+                normalizedBarMode == "DOCKED" &&
+                storedAppearance in setOf("GLASSMORPHISM", "LIQUID_GLASS")
+            ) {
                 "BLUR"
             } else {
                 storedAppearance
@@ -119,6 +128,11 @@ class SettingsViewModel(
                     widgetBackgroundColor = settings.widgetBackgroundColor,
                     navigationBarMode = normalizedBarMode,
                     disableAnimations = settings.disableAnimations,
+                    disableNavBarAutohide = settings.disableNavBarAutohide,
+                    liquidGlassDistortionStrength = settings.liquidGlassDistortionStrength.takeIf(Float::isFinite)?.coerceIn(0f, 2f) ?: 1f,
+                    glassReflectionStrength = settings.glassReflectionStrength.takeIf(Float::isFinite)?.coerceIn(0f, 2f) ?: 1f,
+                    glassReflectionSensitivity = settings.glassReflectionSensitivity.takeIf(Float::isFinite)?.coerceIn(0.2f, 2.5f) ?: 1f,
+                    liquidGlassBounciness = settings.liquidGlassBounciness.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 0.5f,
                     navigationBarAppearance = normalizedAppearance,
                     navigationBarHaptics = settings.navigationBarHaptics,
                     hapticStrength = settings.hapticStrength,
@@ -142,8 +156,9 @@ class SettingsViewModel(
                     activeSchoolDays = settings.activeSchoolDays.split(',').mapNotNull { it.toIntOrNull() }.filter { it in 1..7 }.toSet()
                 )
             }
-            if (normalizedAppearance != storedAppearance || normalizedBarMode != settings.navigationBarMode) {
-                persistCurrentSettings()
+                if (normalizedAppearance != storedAppearance || normalizedBarMode != settings.navigationBarMode) {
+                    persistCurrentSettings()
+                }
             }
         }
     }
@@ -221,13 +236,25 @@ class SettingsViewModel(
                     GlanceUpdateReceiver.cancelAlarms(app)
                     LiveGlanceForegroundService.stop(app)
                     profileRepository.deleteProfileAndActivate(profile.id, replacementProfile!!.id)
+                    deleteProfileDatabaseFiles(app, profile.id)
                     ProfileRestartManager.restart(app)
                 } else {
+                    val app = BellTimeApplication.instance
                     profileRepository.deleteProfile(profile)
+                    deleteProfileDatabaseFiles(app, profile.id)
                     loadProfiles()
                 }
             }
         }
+    }
+
+    private fun deleteProfileDatabaseFiles(app: BellTimeApplication, profileId: Long) {
+        if (profileId <= 1L) return
+        val dbName = com.viknikux.belltime.data.database.BellTimeDatabase.databaseNameForProfile(profileId)
+        runCatching { app.deleteDatabase(dbName) }
+        val dbFile = app.getDatabasePath(dbName)
+        listOf(dbFile, java.io.File("${dbFile.path}-wal"), java.io.File("${dbFile.path}-shm"), java.io.File("${dbFile.path}-journal"))
+            .forEach { file -> runCatching { if (file.exists()) file.delete() } }
     }
 
     fun persistSettings() {
@@ -251,6 +278,11 @@ class SettingsViewModel(
                 widgetBackgroundColor = state.widgetBackgroundColor,
                 navigationBarMode = state.navigationBarMode,
                 disableAnimations = state.disableAnimations,
+                disableNavBarAutohide = state.disableNavBarAutohide,
+                liquidGlassDistortionStrength = state.liquidGlassDistortionStrength,
+                glassReflectionStrength = state.glassReflectionStrength,
+                glassReflectionSensitivity = state.glassReflectionSensitivity,
+                liquidGlassBounciness = state.liquidGlassBounciness,
                 navigationBarAppearance = state.navigationBarAppearance,
                 navigationBarHaptics = state.navigationBarHaptics,
                 hapticStrength = state.hapticStrength,
@@ -365,7 +397,10 @@ class SettingsViewModel(
         _uiState.update { current ->
             current.copy(
                 navigationBarMode = normalizedMode,
-                navigationBarAppearance = if (normalizedMode == "DOCKED" && current.navigationBarAppearance == "GLASSMORPHISM") {
+                navigationBarAppearance = if (
+                    normalizedMode == "DOCKED" &&
+                    current.navigationBarAppearance in setOf("GLASSMORPHISM", "LIQUID_GLASS")
+                ) {
                     "BLUR"
                 } else current.navigationBarAppearance
             )
@@ -378,9 +413,39 @@ class SettingsViewModel(
         persistSettings()
     }
 
+    fun setDisableNavBarAutohide(disabled: Boolean) {
+        _uiState.update { it.copy(disableNavBarAutohide = disabled) }
+        persistSettings()
+    }
+
+    fun setLiquidGlassDistortionStrength(strength: Float, persist: Boolean = true) {
+        _uiState.update { it.copy(liquidGlassDistortionStrength = strength.takeIf(Float::isFinite)?.coerceIn(0f, 2f) ?: 1f) }
+        if (persist) persistSettings()
+    }
+
+    fun setGlassReflectionStrength(strength: Float, persist: Boolean = true) {
+        _uiState.update { it.copy(glassReflectionStrength = strength.takeIf(Float::isFinite)?.coerceIn(0f, 2f) ?: 1f) }
+        if (persist) persistSettings()
+    }
+
+    fun setGlassReflectionSensitivity(sensitivity: Float, persist: Boolean = true) {
+        _uiState.update { it.copy(glassReflectionSensitivity = sensitivity.takeIf(Float::isFinite)?.coerceIn(0.2f, 2.5f) ?: 1f) }
+        if (persist) persistSettings()
+    }
+
+    fun setLiquidGlassBounciness(bounciness: Float, persist: Boolean = true) {
+        _uiState.update { it.copy(liquidGlassBounciness = bounciness.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 0.5f) }
+        if (persist) persistSettings()
+    }
+
     fun setNavigationBarAppearance(appearance: String) {
-        val requested = appearance.uppercase().takeIf { it in setOf("TRANSPARENT", "OPAQUE", "BLUR", "GLASSMORPHISM", "CUSTOM") } ?: "TRANSPARENT"
-        val selected = if (_uiState.value.navigationBarMode == "DOCKED" && requested == "GLASSMORPHISM") "BLUR" else requested
+        val requested = appearance.uppercase().takeIf {
+            it in setOf("TRANSPARENT", "OPAQUE", "BLUR", "GLASSMORPHISM", "LIQUID_GLASS", "CUSTOM")
+        } ?: "TRANSPARENT"
+        val selected = if (
+            _uiState.value.navigationBarMode == "DOCKED" &&
+            requested in setOf("GLASSMORPHISM", "LIQUID_GLASS")
+        ) "BLUR" else requested
         _uiState.update { it.copy(navigationBarAppearance = selected) }
         persistSettings()
     }
@@ -498,6 +563,18 @@ class SettingsViewModel(
     fun deletePeriodConfig(config: PeriodConfig) {
         viewModelScope.launch {
             periodConfigRepository.deletePeriodConfig(config)
+            GlanceUpdateReceiver.enqueueUpdate(BellTimeApplication.instance)
+        }
+    }
+
+    fun replacePeriodConfigsForShift(shiftType: Int, configs: List<PeriodConfig>) {
+        viewModelScope.launch {
+            val existing = periodConfigRepository.getAllPeriodConfigsSync()
+                .filter { it.shiftType == shiftType }
+            existing.forEach { periodConfigRepository.deletePeriodConfig(it) }
+            if (configs.isNotEmpty()) {
+                periodConfigRepository.insertPeriodConfigs(configs.map { it.copy(id = 0L, shiftType = shiftType) })
+            }
             GlanceUpdateReceiver.enqueueUpdate(BellTimeApplication.instance)
         }
     }

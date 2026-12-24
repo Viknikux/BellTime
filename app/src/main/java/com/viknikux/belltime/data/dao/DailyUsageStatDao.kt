@@ -21,7 +21,25 @@ interface DailyUsageStatDao {
     @Transaction
     suspend fun incrementOpenCount(dateIso: String) {
         val previous = getForDate(dateIso)
-        save(DailyUsageStat(dateIso, (previous?.openCount ?: 0) + 1))
+        save(
+            DailyUsageStat(
+                dateIso = dateIso,
+                openCount = (previous?.openCount ?: 0) + 1,
+                warmOpenCount = previous?.warmOpenCount ?: 0
+            )
+        )
+    }
+
+    @Transaction
+    suspend fun incrementWarmOpenCount(dateIso: String) {
+        val previous = getForDate(dateIso)
+        save(
+            DailyUsageStat(
+                dateIso = dateIso,
+                openCount = previous?.openCount ?: 0,
+                warmOpenCount = (previous?.warmOpenCount ?: 0) + 1
+            )
+        )
     }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

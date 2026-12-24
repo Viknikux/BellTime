@@ -297,7 +297,7 @@ object BtbBackupManager {
             ?: "Default Profile"
 
         val root = JSONObject()
-        root.put("version", 7)
+        root.put("version", 8)
         root.put("fileType", "BellTimeBackup")
         root.put("profileName", activeProfileName)
         root.put("exportTimestamp", System.currentTimeMillis())
@@ -322,7 +322,7 @@ object BtbBackupManager {
             subjectsArr.put(obj)
         }
         if (options.includeSchedule) root.put("subjects", subjectsArr)
-        if (options.includePersonalData) {
+        if (options.includePersonalData && !options.includeSchedule) {
             root.put("subjectReferences", JSONArray().apply {
                 subjects.forEach { subject ->
                     put(JSONObject().apply {
@@ -351,7 +351,6 @@ object BtbBackupManager {
         }
         if (options.includeSchedule) {
             root.put("periodConfigs", configsArr)
-            root.put("masterBellSchedule", configsArr)
         }
 
         val itemsArr = JSONArray()
@@ -381,6 +380,8 @@ object BtbBackupManager {
                 put("isCompleted", reminder.isCompleted)
                 put("focusMinutesLogged", reminder.focusMinutesLogged)
                 put("remindBeforeMinutes", reminder.remindBeforeMinutes)
+                put("remindBeforeMinutesListJson", reminder.remindBeforeMinutesListJson)
+                put("note", reminder.note)
                 reminder.customTypeLabel?.let { put("customTypeLabel", it) }
                 reminder.linkedDayOfWeek?.let { put("linkedDayOfWeek", it) }
                 reminder.linkedPeriodIndex?.let { put("linkedPeriodIndex", it) }
@@ -401,7 +402,7 @@ object BtbBackupManager {
         if (options.includePersonalData) root.put("quickShifts", quickShiftsArr)
 
         val calendarOverridesArr = JSONArray()
-        calendarOverrides.forEach { override ->
+        calendarOverrides.filterNot { it.kind.equals("HOLIDAY", ignoreCase = true) }.forEach { override ->
             calendarOverridesArr.put(JSONObject().apply {
                 put("dateIso", override.dateIso)
                 put("kind", override.kind)
@@ -417,6 +418,7 @@ object BtbBackupManager {
                     put(JSONObject().apply {
                         put("dateIso", stat.dateIso)
                         put("openCount", stat.openCount)
+                        put("warmOpenCount", stat.warmOpenCount)
                     })
                 }
             })
@@ -435,7 +437,11 @@ object BtbBackupManager {
                 }
             })
             root.put("personalStats", JSONObject().apply {
-                put("totalAppOpens", dailyUsageStats.sumOf { it.openCount })
+                val coldOpens = dailyUsageStats.sumOf { it.openCount.coerceAtLeast(0) }
+                val warmOpens = dailyUsageStats.sumOf { it.warmOpenCount.coerceAtLeast(0) }
+                put("coldAppOpens", coldOpens)
+                put("warmAppOpens", warmOpens)
+                put("totalAppOpens", coldOpens + warmOpens)
                 put("absentDays", calendarOverrides.count { it.kind.equals("ABSENT", ignoreCase = true) })
                 put("completedReminders", reminders.count { it.isCompleted })
                 put("totalReminders", reminders.size)
@@ -448,8 +454,10 @@ object BtbBackupManager {
             val rotObj = JSONObject().apply {
                 put("id", rotation.id)
                 put("rotationType", rotation.rotationType)
-                put("currentShift", rotation.currentShift)
-                put("activeShift", rotation.currentShift)
+                val activeShift = ShiftRotationEngine.calculateActiveShift(DeveloperClock.nowMillis(), rotation)
+                put("currentShift", activeShift)
+                put("activeShift", activeShift)
+                put("rotationStartShift", rotation.currentShift)
                 put("shiftStartDateMillis", rotation.shiftStartDateMillis)
                 if (rotation.shiftEndDateMillis != null) {
                     put("shiftEndDateMillis", rotation.shiftEndDateMillis)
@@ -489,6 +497,11 @@ object BtbBackupManager {
                     put("navBarHighlighterOpacity", savedSettings.navBarHighlighterOpacity.toDouble())
                     put("isNavBarHighlighterBlurEnabled", savedSettings.isNavBarHighlighterBlurEnabled)
                     put("disableAnimations", savedSettings.disableAnimations)
+                    put("disableNavBarAutohide", savedSettings.disableNavBarAutohide)
+                    put("liquidGlassDistortionStrength", savedSettings.liquidGlassDistortionStrength.toDouble())
+                    put("glassReflectionStrength", savedSettings.glassReflectionStrength.toDouble())
+                    put("glassReflectionSensitivity", savedSettings.glassReflectionSensitivity.toDouble())
+                    put("liquidGlassBounciness", savedSettings.liquidGlassBounciness.toDouble())
                     put("activeSchoolDays", savedSettings.activeSchoolDays)
                     put("focusMinutes", savedSettings.focusMinutes)
                     put("shortBreakMinutes", savedSettings.shortBreakMinutes)
@@ -502,15 +515,6 @@ object BtbBackupManager {
                     put("reminderNotificationsEnabled", savedSettings.reminderNotificationsEnabled)
                     put("defaultReminderLeadMinutes", savedSettings.defaultReminderLeadMinutes)
                     put("onboardingCompleted", savedSettings.onboardingCompleted)
-                    put("winterBreakStart", savedSettings.winterBreakStartIso)
-                    put("winterBreakStartIso", savedSettings.winterBreakStartIso)
-                    put("winterBreakEnd", savedSettings.winterBreakEndIso)
-                    put("winterBreakEndIso", savedSettings.winterBreakEndIso)
-                    put("summerBreakStart", savedSettings.summerBreakStartIso)
-                    put("summerBreakStartIso", savedSettings.summerBreakStartIso)
-                    put("summerBreakEnd", savedSettings.summerBreakEndIso)
-                    put("summerBreakEndIso", savedSettings.summerBreakEndIso)
-                    put("permanentHolidays", savedSettings.permanentHolidays)
                 }
                 put("developerModeEnabled", developerBackup.developerModeEnabled)
                 put("developerModeUnlocked", developerBackup.developerModeUnlocked)
@@ -527,21 +531,22 @@ object BtbBackupManager {
                 put("winterBreak", JSONObject().apply {
                     put("startDate", savedSettings.winterBreakStartIso)
                     put("endDate", savedSettings.winterBreakEndIso)
-                    put("winterBreakStart", savedSettings.winterBreakStartIso)
-                    put("winterBreakEnd", savedSettings.winterBreakEndIso)
                 })
                 put("summerBreak", JSONObject().apply {
                     put("startDate", savedSettings.summerBreakStartIso)
                     put("endDate", savedSettings.summerBreakEndIso)
-                    put("summerBreakStart", savedSettings.summerBreakStartIso)
-                    put("summerBreakEnd", savedSettings.summerBreakEndIso)
                 })
                 put("permanentHolidays", JSONArray().apply {
                     holidays.forEach { holiday ->
                         put(JSONObject().put("date", holiday.date).put("name", holiday.name))
                     }
                 })
-                put("rawPermanentHolidays", savedSettings.permanentHolidays)
+                put("dateOverrides", JSONArray().apply {
+                    calendarOverrides.filter { it.kind.equals("HOLIDAY", ignoreCase = true) }.forEach { holiday ->
+                        put(JSONObject().put("dateIso", holiday.dateIso).put("note", holiday.note)
+                            .put("updatedAtMillis", holiday.updatedAtMillis))
+                    }
+                })
             })
         }
 
@@ -677,6 +682,8 @@ object BtbBackupManager {
                             isCompleted = obj.optBoolean("isCompleted", false),
                             focusMinutesLogged = obj.optInt("focusMinutesLogged", 0),
                             remindBeforeMinutes = obj.optInt("remindBeforeMinutes", 0).coerceIn(0, 10_080),
+                            remindBeforeMinutesListJson = obj.optString("remindBeforeMinutesListJson", ""),
+                            note = obj.optString("note", ""),
                             customTypeLabel = obj.optString("customTypeLabel").takeIf { !obj.isNull("customTypeLabel") && it.isNotBlank() },
                             linkedDayOfWeek = obj.optInt("linkedDayOfWeek", -1).takeIf { it in 1..7 },
                             linkedPeriodIndex = obj.optInt("linkedPeriodIndex", -1).takeIf { it > 0 },
@@ -729,7 +736,13 @@ object BtbBackupManager {
                 val obj = array.optJSONObject(index) ?: continue
                 val dateIso = obj.optString("dateIso", "")
                 if (dateIso.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) {
-                    add(DailyUsageStat(dateIso, obj.optInt("openCount", 0).coerceAtLeast(0)))
+                    add(
+                        DailyUsageStat(
+                            dateIso = dateIso,
+                            openCount = obj.optInt("openCount", 0).coerceAtLeast(0),
+                            warmOpenCount = obj.optInt("warmOpenCount", 0).coerceAtLeast(0)
+                        )
+                    )
                 }
             }
         }
@@ -754,13 +767,16 @@ object BtbBackupManager {
         var rotation: ShiftRotation? = null
         if (includeShift && root.has("shiftRotation") && !root.isNull("shiftRotation")) {
             val rotObj = root.getJSONObject("shiftRotation")
-            rotation = ShiftRotation(
+            val restoredRotation = ShiftRotation(
                 id = rotObj.optLong("id", 1L),
                 rotationType = rotObj.optString("rotationType", "2-WEEK"),
-                currentShift = rotObj.optInt("currentShift", rotObj.optInt("activeShift", 1)),
+                currentShift = rotObj.optInt("rotationStartShift", rotObj.optInt("currentShift", rotObj.optInt("activeShift", 1))).coerceIn(1, 2),
                 shiftStartDateMillis = rotObj.optLong("shiftStartDateMillis", System.currentTimeMillis()),
                 shiftEndDateMillis = if (rotObj.has("shiftEndDateMillis")) rotObj.optLong("shiftEndDateMillis") else null
             )
+            rotation = if (root.optInt("version", 0) >= 8 && rotObj.has("activeShift")) {
+                BackupShiftRestore.alignActiveShift(restoredRotation, rotObj.optInt("activeShift", 1), DeveloperClock.nowMillis())
+            } else restoredRotation
         }
 
         var settings: AppSettings? = null
@@ -794,7 +810,7 @@ object BtbBackupManager {
                 offHoursWidgetMode = setObj.optString("offHoursWidgetMode", "NOT_IN_SCHOOL"),
                 widgetBackgroundColor = setObj.optString("widgetBackgroundColor", "SYSTEM"),
                 navigationBarMode = setObj.optString("navigationBarMode", "FLOATING"),
-                navigationBarAppearance = setObj.optString("navigationBarAppearance", "TRANSPARENT"),
+                navigationBarAppearance = setObj.optString("navigationBarAppearance", "GLASSMORPHISM"),
                 navigationBarHaptics = setObj.optBoolean("navigationBarHaptics", true),
                 hapticStrength = setObj.optString("hapticStrength", "MEDIUM"),
                 isGaussianBlurEnabled = setObj.optBoolean("isGaussianBlurEnabled", true),
@@ -808,6 +824,11 @@ object BtbBackupManager {
                 navBarHighlighterOpacity = setObj.optDouble("navBarHighlighterOpacity", 0.85).toFloat().coerceIn(0.1f, 1f),
                 isNavBarHighlighterBlurEnabled = setObj.optBoolean("isNavBarHighlighterBlurEnabled", false),
                 disableAnimations = setObj.optBoolean("disableAnimations", false),
+                disableNavBarAutohide = setObj.optBoolean("disableNavBarAutohide", false),
+                liquidGlassDistortionStrength = setObj.optDouble("liquidGlassDistortionStrength", 1.0).toFloat().coerceIn(0f, 2f),
+                glassReflectionStrength = setObj.optDouble("glassReflectionStrength", 1.0).toFloat().coerceIn(0f, 2f),
+                glassReflectionSensitivity = setObj.optDouble("glassReflectionSensitivity", 1.0).toFloat().coerceIn(0.2f, 2.5f),
+                liquidGlassBounciness = setObj.optDouble("liquidGlassBounciness", 0.5).toFloat().coerceIn(0f, 1f),
                 activeSchoolDays = setObj.optString("activeSchoolDays", "1,2,3,4,5"),
                 focusMinutes = setObj.optInt("focusMinutes", 25),
                 shortBreakMinutes = setObj.optInt("shortBreakMinutes", 5),
@@ -829,32 +850,13 @@ object BtbBackupManager {
             )
         }
 
-        val importedAcademicCalendar = if (includeHolidaysAndBreaks) {
-            val calendarJson = root.optJSONObject("academicCalendar")
-            if (calendarJson != null) {
-                AcademicCalendarJsonParser.parse(calendarJson.toString())
-            } else {
-                // Backward compatibility for earlier .btb files, which stored these fields
-                // inside appSettings instead of as a separately selectable section.
-                val legacySettings = root.optJSONObject("appSettings")
-                if (legacySettings != null && listOf(
-                        "winterBreakStartIso", "winterBreakEndIso", "summerBreakStartIso",
-                        "summerBreakEndIso", "permanentHolidays",
-                        "winterBreakStart", "winterBreakEnd", "summerBreakStart", "summerBreakEnd"
-                    ).any(legacySettings::has)
-                ) {
-                    AcademicCalendarDates(
-                        winterStartDate = legacySettings.optString("winterBreakStartIso", legacySettings.optString("winterBreakStart", "")),
-                        winterEndDate = legacySettings.optString("winterBreakEndIso", legacySettings.optString("winterBreakEnd", "")),
-                        summerStartDate = legacySettings.optString("summerBreakStartIso", legacySettings.optString("summerBreakStart", "")),
-                        summerEndDate = legacySettings.optString("summerBreakEndIso", legacySettings.optString("summerBreakEnd", "")),
-                        permanentHolidays = AcademicCalendarJsonParser.parseStoredPermanentHolidays(
-                            legacySettings.optString("permanentHolidays", "")
-                        )
-                    )
-                } else null
-            }
-        } else null
+        val academicImport = BackupAcademicCalendarImporter.parse(root.toString(), includeHolidaysAndBreaks)
+        academicImport.warnings.forEach { warning ->
+            android.util.Log.w("BtbBackupManager", warning)
+        }
+        val importedAcademicCalendar = academicImport.calendarDates
+        val holidayOverrides = academicImport.holidayOverrides
+        val hasHolidayOverrides = academicImport.hasHolidayOverridesSection
 
         val remindersToPreserve = if (includeSchedule && !includePersonalData) {
             db.reminderDao().getAllRemindersSync()
@@ -872,16 +874,40 @@ object BtbBackupManager {
             if (includePersonalData) {
                 if (root.has("reminders")) db.reminderDao().clearAllReminders()
                 if (root.has("quickShifts")) db.quickShiftDao().clearAllQuickShifts()
-                if (root.has("calendarOverrides")) db.calendarDateOverrideDao().clearAll()
+                if (root.has("calendarOverrides")) {
+                    if (root.optInt("version", 0) >= 8) db.calendarDateOverrideDao().clearAbsences()
+                    else db.calendarDateOverrideDao().clearAll()
+                }
                 if (root.has("dailyUsageStats")) db.dailyUsageStatDao().clearAll()
                 if (root.has("focusSessionHistory")) db.focusSessionHistoryDao().clearAll()
             }
 
             val oldToNewIdMap = mutableMapOf<Long, Long>()
             if (includeSchedule) {
+                // Deduplicate subjects by normalized name so re-imports never create duplicate rows
+                // (e.g., identical subject names with slightly different teacher spelling/casing).
+                val canonicalByName = LinkedHashMap<String, Pair<Subject, MutableList<Long>>>()
                 subjects.forEach { subject ->
-                    val savedId = db.subjectDao().insertSubject(subject)
-                    if (subject.id > 0L) oldToNewIdMap[subject.id] = savedId
+                    val normKey = subject.name.trim().lowercase()
+                    val existing = canonicalByName[normKey]
+                    if (existing == null) {
+                        val ids = mutableListOf<Long>()
+                        if (subject.id > 0L) ids.add(subject.id)
+                        canonicalByName[normKey] = subject.copy(id = 0L) to ids
+                    } else {
+                        val (canon, ids) = existing
+                        val merged = canon.copy(
+                            classroom = canon.classroom.ifBlank { subject.classroom },
+                            teacher = canon.teacher.ifBlank { subject.teacher },
+                            note = canon.note.ifBlank { subject.note }
+                        )
+                        if (subject.id > 0L) ids.add(subject.id)
+                        canonicalByName[normKey] = merged to ids
+                    }
+                }
+                canonicalByName.values.forEach { (mergedSubject, oldIds) ->
+                    val savedId = db.subjectDao().insertSubject(mergedSubject)
+                    oldIds.forEach { oldId -> oldToNewIdMap[oldId] = savedId }
                 }
             } else if (includePersonalData) {
                 val existingSubjects = db.subjectDao().getAllSubjectsSync()
@@ -947,6 +973,11 @@ object BtbBackupManager {
                 db.reminderDao().insertReminders(preserved)
             }
 
+            if (hasHolidayOverrides && (root.optInt("version", 0) >= 8 || !(includePersonalData && root.has("calendarOverrides")))) {
+                db.calendarDateOverrideDao().clearHolidays()
+                if (holidayOverrides.isNotEmpty()) db.calendarDateOverrideDao().saveAll(holidayOverrides)
+            }
+
             if (includeShift && root.has("shiftRotation")) {
                 if (rotation != null) db.shiftRotationDao().insertOrUpdateShiftRotation(rotation)
                 else db.shiftRotationDao().clearShiftRotation()
@@ -954,7 +985,7 @@ object BtbBackupManager {
             val shouldImportSettings = includeSettings && root.has("appSettings")
             val shouldClearSettings = shouldImportSettings && settings == null
             if (shouldImportSettings || importedAcademicCalendar != null) {
-                if (shouldClearSettings && importedAcademicCalendar == null) {
+                if (shouldClearSettings && importedAcademicCalendar == null && includeHolidaysAndBreaks) {
                     db.appSettingsDao().clearSettings()
                 } else {
                     val currentSettings = db.appSettingsDao().getSettingsSync() ?: AppSettings()
@@ -966,7 +997,13 @@ object BtbBackupManager {
                             summerBreakEndIso = currentSettings.summerBreakEndIso,
                             permanentHolidays = currentSettings.permanentHolidays
                         )
-                        shouldClearSettings -> AppSettings()
+                        shouldClearSettings -> AppSettings().copy(
+                            winterBreakStartIso = currentSettings.winterBreakStartIso,
+                            winterBreakEndIso = currentSettings.winterBreakEndIso,
+                            summerBreakStartIso = currentSettings.summerBreakStartIso,
+                            summerBreakEndIso = currentSettings.summerBreakEndIso,
+                            permanentHolidays = currentSettings.permanentHolidays
+                        )
                         else -> currentSettings
                     }
                     val settingsWithCalendar = importedAcademicCalendar?.let { calendar ->
@@ -985,8 +1022,8 @@ object BtbBackupManager {
 
         developerBackup?.let { backup ->
             DeveloperClock.restoreBackupState(backup)
-            GlanceUpdateReceiver.enqueueUpdate(BellTimeApplication.instance)
         }
+        GlanceUpdateReceiver.enqueueUpdate(BellTimeApplication.instance)
     }
 
     private suspend fun importAsNewProfile(

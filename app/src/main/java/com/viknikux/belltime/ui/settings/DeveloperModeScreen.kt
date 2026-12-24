@@ -65,7 +65,8 @@ private val calendarWeekdays = listOf(
 )
 
 private data class DeveloperUsageStats(
-    val totalOpens: Int = 0,
+    val coldOpens: Int = 0,
+    val warmOpens: Int = 0,
     val activeDays: Int = 0,
     val remindersCompleted: Int = 0,
     val remindersTotal: Int = 0,
@@ -97,8 +98,9 @@ fun DeveloperModeScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     val focus = db.focusSessionHistoryDao().getAllSync()
                     val absentDays = db.calendarDateOverrideDao().getAllSync().count { it.kind.equals("ABSENT", ignoreCase = true) }
                     DeveloperUsageStats(
-                        totalOpens = opens.sumOf { it.openCount.coerceAtLeast(0) },
-                        activeDays = opens.count { it.openCount > 0 },
+                        coldOpens = opens.sumOf { it.openCount.coerceAtLeast(0) },
+                        warmOpens = opens.sumOf { it.warmOpenCount.coerceAtLeast(0) },
+                        activeDays = opens.count { it.openCount > 0 || it.warmOpenCount > 0 },
                         remindersCompleted = reminders.count { it.isCompleted },
                         remindersTotal = reminders.size,
                         focusSessions = focus.size,
@@ -128,7 +130,7 @@ fun DeveloperModeScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 120.dp),
+                .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = com.viknikux.belltime.ui.navigation.LocalBottomNavScrollPadding.current),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -302,7 +304,9 @@ fun DeveloperModeScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     if (statsLoadFailed) {
                         Text("Usage stats could not be loaded.", color = MaterialTheme.colorScheme.error)
                     } else {
-                        DeveloperStatRow("App opens", usageStats.totalOpens.toString())
+                        DeveloperStatRow("Cold opens", usageStats.coldOpens.toString())
+                        DeveloperStatRow("Warm opens", usageStats.warmOpens.toString())
+                        DeveloperStatRow("Total opens", (usageStats.coldOpens + usageStats.warmOpens).toString())
                         DeveloperStatRow("Days used", usageStats.activeDays.toString())
                         DeveloperStatRow("Days marked absent", usageStats.absentDays.toString())
                         DeveloperStatRow("Reminders completed", "${usageStats.remindersCompleted} / ${usageStats.remindersTotal}")

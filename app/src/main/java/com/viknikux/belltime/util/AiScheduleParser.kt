@@ -52,19 +52,30 @@ object AiScheduleParser {
 
     fun getAiImportPrompt(): String {
         return """
-            Please parse my school/class schedule and generate a JSON matching the format below.
-            
+            Please parse my school/class schedule and generate a JSON matching the format below. Return the final JSON inside a ```json code snippet block.
+
+            IF NO BELL SCHEDULE / TIME FRAMES ARE PROVIDED:
+            Before generating the JSON, ask me for the missing bell schedule parameters so you can generate exact time frames from scratch:
+            - School day start time (for Shift 1, and Shift 2 if alternating shifts apply)
+            - Number of periods per day
+            - Class duration in minutes (including if earlier/later periods have different durations)
+            - Short break duration between classes
+            - Long / big break duration and after which period(s) it occurs
+            - Shift boundaries / how many shifts exist (single shift vs. alternating Shift 1 & Shift 2)
+            - Active school days (e.g., Monday–Friday)
+
             REQUIREMENTS:
             1. Exact Time Frames: Provide exact time frames in `HH:mm - HH:mm` format (or 12-hour format like "08:00 AM - 08:45 AM").
             2. Daily Room / Classroom: Provide one room per subject per day. Include the specific `classroom` tag for each schedule item (e.g., "Room 101" or "Lab 3").
             3. Alternating Shifts: When the schedule has alternating shifts (e.g., Shift 1 and Shift 2, Morning and Afternoon shifts, or Week 1 and Week 2), you MUST explicitly generate and include schedule items for BOTH Shift 1 and Shift 2 in the `scheduleItems` array.
-            
+
             Set `shiftType` for each schedule item:
             - 0 = Applies to all shifts (or non-shifting schedule)
             - 1 = Shift 1 only (e.g., Morning Shift / Shift 1 / Week 1)
             - 2 = Shift 2 only (e.g., Afternoon Shift / Shift 2 / Week 2)
 
-            JSON Format:
+            Bell Schedule & Schedule Days JSON Format (always output inside a code snippet):
+            ```json
             {
               "subjects": [
                 {
@@ -87,6 +98,7 @@ object AiScheduleParser {
                 }
               ]
             }
+            ```
 
             Notes:
             - dayOfWeek: 1 for Monday, 2 for Tuesday, ..., 7 for Sunday (Schedule screen displays Monday through Friday).

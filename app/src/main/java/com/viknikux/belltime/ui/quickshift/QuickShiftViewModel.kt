@@ -47,9 +47,13 @@ data class QuickShiftPreviewItem(
 
 data class QuickShiftUiState(
     val todayIsoDate: String = TimeUtils.getTodayIsoDate(),
+    val selectedDateIso: String = TimeUtils.getTodayIsoDate(),
+    val isScheduledFutureDate: Boolean = false,
+    val scheduledQuickShifts: List<QuickShift> = emptyList(),
     val quickShiftMinutes: Int = 0,
     val periodItems: List<QuickShiftPreviewItem> = emptyList(),
     val availableSubjects: List<Subject> = emptyList(),
+    val availableClassrooms: List<String> = emptyList(),
     val hasActiveQuickShift: Boolean = false,
     val hasCustomSchedule: Boolean = false,
     val statusMessage: String = ""
@@ -63,6 +67,7 @@ class QuickShiftViewModel(
     private val shiftRotationRepository: ShiftRotationRepository
 ) : ViewModel() {
 
+    private val _selectedDateIso = MutableStateFlow<String?>(null)
     private val _quickShiftMinutes = MutableStateFlow<Int?>(null)
     private val _customPeriodItems = MutableStateFlow<List<AdjustablePeriodItem>?>(null)
     private val _statusMessage = MutableStateFlow("")
@@ -79,27 +84,36 @@ class QuickShiftViewModel(
     }.combine(DeveloperClock.state) { penta, _ -> penta }
 
     val uiState: StateFlow<QuickShiftUiState> = scheduleData.combine(
-        combine(_quickShiftMinutes, _customPeriodItems) { offset, custom -> offset to custom }
-    ) { penta, (offsetOverride, customItems) ->
+        combine(_selectedDateIso, _quickShiftMinutes, _customPeriodItems) { dateIso, offset, custom ->
+            Triple(dateIso, offset, custom)
+        }
+    ) { penta, (selectedOverride, offsetOverride, customItems) ->
         val nowMillis = DeveloperClock.nowMillis()
         val todayIso = TimeUtils.getTodayIsoDate(nowMillis)
-        val todayDayOfWeek = TimeUtils.getBellTimeDayOfWeekAt(nowMillis)
-        val activeShift = ShiftRotationEngine.calculateActiveShift(nowMillis, penta.rotation)
-        val todayQuickShift = penta.quickShifts.firstOrNull { it.dateIso == todayIso }
+        val targetDateIso = selectedOverride?.takeIf { it.isNotBlank() } ?: todayIso
+        val isFuture = targetDateIso > todayIso
+        val targetDateMillis = isoDateToMillis(targetDateIso) ?: nowMillis
+        val targetDayOfWeek = TimeUtils.getBellTimeDayOfWeekAt(targetDateMillis)
+        val activeShift = ShiftRotationEngine.calculateActiveShift(targetDateMillis, penta.rotation)
+        val targetQuickShift = penta.quickShifts.firstOrNull { it.dateIso == targetDateIso }
+        val scheduledFuture = penta.quickShifts
+            .filter { it.dateIso > todayIso }
+            .sortedBy { it.dateIso }
+
         val quickShiftMinutes = QuickShift.normalizeOffsetMinutes(
-            offsetOverride ?: todayQuickShift?.quickShiftMinutes ?: 0
+            offsetOverride ?: targetQuickShift?.quickShiftMinutes ?: 0
         )
 
-        val baseTodaySchedule = penta.itemsWithSub.filter {
+        val baseSchedule = penta.itemsWithSub.filter {
             val item = it.scheduleItem
-            item.dayOfWeek == todayDayOfWeek && (item.shiftType == 0 || item.shiftType == activeShift)
+            item.dayOfWeek == targetDayOfWeek && (item.shiftType == 0 || item.shiftType == activeShift)
         }.sortedBy { it.scheduleItem.periodIndex }
 
-        val storedCustomItems = todayQuickShift?.overrideScheduleJson
+        val storedCustomItems = targetQuickShift?.overrideScheduleJson
             ?.takeIf { it.isNotBlank() }
             ?.let { parseOverrideJsonToAdjustable(it, penta.subjects) }
 
-        val classItems = customItems ?: storedCustomItems ?: baseTodaySchedule.mapIndexed { index, row ->
+        val classItems = customItems ?: storedCustomItems ?: baseSchedule.mapIndexed { index, row ->
             val scheduleItem = row.scheduleItem
             val subject = row.subject
             AdjustablePeriodItem(
@@ -129,12 +143,25 @@ class QuickShiftViewModel(
             )
         }
 
+        val availableClassrooms = buildList {
+            penta.itemsWithSub.forEach { add(it.scheduleItem.classroom) }
+            penta.subjects.forEach { add(it.classroom) }
+        }
+            .map(String::trim)
+            .filter(String::isNotBlank)
+            .distinctBy(String::lowercase)
+            .sorted()
+
         QuickShiftUiState(
             todayIsoDate = todayIso,
+            selectedDateIso = targetDateIso,
+            isScheduledFutureDate = isFuture,
+            scheduledQuickShifts = scheduledFuture,
             quickShiftMinutes = quickShiftMinutes,
             periodItems = periods,
             availableSubjects = penta.subjects,
-            hasActiveQuickShift = todayQuickShift != null,
+            availableClassrooms = availableClassrooms,
+            hasActiveQuickShift = targetQuickShift != null,
             hasCustomSchedule = customItems != null || storedCustomItems != null,
             statusMessage = _statusMessage.value
         )
@@ -143,6 +170,42 @@ class QuickShiftViewModel(
         started = SharingStarted.WhileSubscribed(5000L),
         initialValue = QuickShiftUiState()
     )
+
+    fun selectDate(dateIso: String) {
+        val todayIso = TimeUtils.getTodayIsoDate(DeveloperClock.nowMillis())
+        _selectedDateIso.value = if (dateIso == todayIso) null else dateIso
+        _quickShiftMinutes.value = null
+        _customPeriodItems.value = null
+        _statusMessage.value = if (dateIso > todayIso) {
+            "Editing scheduled QuickShift for $dateIso"
+        } else {
+            ""
+        }
+    }
+
+    fun resetToToday() {
+        _selectedDateIso.value = null
+        _quickShiftMinutes.value = null
+        _customPeriodItems.value = null
+        _statusMessage.value = ""
+    }
+
+    fun deleteScheduledQuickShift(dateIso: String) {
+        viewModelScope.launch {
+            saveMutex.withLock {
+                quickShiftRepository.deleteQuickShiftForDate(dateIso)
+                if (_selectedDateIso.value == dateIso) {
+                    _quickShiftMinutes.value = null
+                    _customPeriodItems.value = null
+                }
+                val todayIso = TimeUtils.getTodayIsoDate(DeveloperClock.nowMillis())
+                if (dateIso == todayIso) {
+                    GlanceUpdateReceiver.enqueueUpdate(BellTimeApplication.instance)
+                }
+                _statusMessage.value = "Removed scheduled QuickShift for $dateIso"
+            }
+        }
+    }
 
     fun previewQuickShiftMinutes(minutes: Int) {
         _quickShiftMinutes.value = QuickShift.normalizeOffsetMinutes(minutes)
@@ -182,6 +245,14 @@ class QuickShiftViewModel(
         }
     }
 
+    fun updatePeriodClassroom(index: Int, classroom: String) {
+        val current = editableItems().toMutableList()
+        if (index in current.indices) {
+            current[index] = current[index].copy(classroom = classroom.trim())
+            saveCustomItems(current)
+        }
+    }
+
     fun addTempPeriodForToday(subject: Subject) {
         val current = editableItems().toMutableList()
         current.add(
@@ -207,12 +278,17 @@ class QuickShiftViewModel(
     fun resetTodayQuickShift(onSuccess: (() -> Unit)? = null) {
         viewModelScope.launch {
             saveMutex.withLock {
-                val todayIso = TimeUtils.getTodayIsoDate()
-                quickShiftRepository.deleteQuickShiftForDate(todayIso)
+                val todayIso = TimeUtils.getTodayIsoDate(DeveloperClock.nowMillis())
+                val targetIso = _selectedDateIso.value?.takeIf { it.isNotBlank() } ?: todayIso
+                quickShiftRepository.deleteQuickShiftForDate(targetIso)
                 _quickShiftMinutes.value = null
                 _customPeriodItems.value = null
-                GlanceUpdateReceiver.enqueueUpdate(BellTimeApplication.instance)
-                _statusMessage.value = "Reset to standard timetable!"
+                if (targetIso == todayIso) {
+                    GlanceUpdateReceiver.enqueueUpdate(BellTimeApplication.instance)
+                    _statusMessage.value = "Reset to standard timetable!"
+                } else {
+                    _statusMessage.value = "Removed scheduled QuickShift for $targetIso"
+                }
                 onSuccess?.invoke()
             }
         }
@@ -244,21 +320,32 @@ class QuickShiftViewModel(
     ) {
         viewModelScope.launch {
             saveMutex.withLock {
-                val todayIso = TimeUtils.getTodayIsoDate()
+                val todayIso = TimeUtils.getTodayIsoDate(DeveloperClock.nowMillis())
+                val targetIso = _selectedDateIso.value?.takeIf { it.isNotBlank() } ?: todayIso
                 val exactMinutes = QuickShift.normalizeOffsetMinutes(quickShiftMinutes)
                 if (customItems == null && exactMinutes == 0) {
-                    quickShiftRepository.deleteQuickShiftForDate(todayIso)
-                    _statusMessage.value = "Cleared quick shift override."
+                    quickShiftRepository.deleteQuickShiftForDate(targetIso)
+                    _statusMessage.value = if (targetIso == todayIso) {
+                        "Cleared quick shift override."
+                    } else {
+                        "Cleared scheduled QuickShift for $targetIso."
+                    }
                 } else {
                     val quickShift = QuickShift(
-                        dateIso = todayIso,
-                        overrideScheduleJson = customItems?.let(::buildOverrideScheduleJson),
+                        dateIso = targetIso,
+                        overrideScheduleJson = customItems?.let { buildOverrideScheduleJson(it, targetIso) },
                         quickShiftMinutes = exactMinutes
                     )
                     quickShiftRepository.saveQuickShiftForDate(quickShift)
-                    _statusMessage.value = "Updated today's schedule!"
+                    _statusMessage.value = if (targetIso == todayIso) {
+                        "Updated today's schedule!"
+                    } else {
+                        "Scheduled QuickShift for $targetIso!"
+                    }
                 }
-                GlanceUpdateReceiver.enqueueUpdate(BellTimeApplication.instance)
+                if (targetIso == todayIso) {
+                    GlanceUpdateReceiver.enqueueUpdate(BellTimeApplication.instance)
+                }
                 // The database flow is authoritative after a successful write. Keeping these
                 // draft overrides alive makes an external reset on Glance look stale until reopen.
                 if (_quickShiftMinutes.value == exactMinutes) _quickShiftMinutes.value = null
@@ -268,8 +355,13 @@ class QuickShiftViewModel(
         }
     }
 
+    private fun isoDateToMillis(dateIso: String): Long? = runCatching {
+        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        sdf.parse(dateIso)?.time
+    }.getOrNull()
+
     /** Saves only class identity and order; timestamps are always resolved from the master schedule. */
-    private fun buildOverrideScheduleJson(items: List<AdjustablePeriodItem>): String {
+    private fun buildOverrideScheduleJson(items: List<AdjustablePeriodItem>, targetDateIso: String): String {
         val root = JSONObject()
         val subjectsArr = JSONArray()
         items.distinctBy { it.subjectId }.forEach { item ->
@@ -284,7 +376,8 @@ class QuickShiftViewModel(
         root.put("subjects", subjectsArr)
 
         val itemsArr = JSONArray()
-        val dayOfWeek = TimeUtils.getBellTimeDayOfWeek()
+        val targetMillis = isoDateToMillis(targetDateIso) ?: DeveloperClock.nowMillis()
+        val dayOfWeek = TimeUtils.getBellTimeDayOfWeekAt(targetMillis)
         items.forEach { item ->
             itemsArr.put(JSONObject().apply {
                 put("subjectName", item.subjectName)

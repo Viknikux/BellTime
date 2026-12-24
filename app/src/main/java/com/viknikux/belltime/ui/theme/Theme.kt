@@ -24,7 +24,7 @@ fun BellTimeTheme(
     val systemDark = isSystemInDarkTheme()
     val isDark = when (displayMode) {
         "LIGHT" -> false
-        "DARK", "OLED" -> true
+        "DARK", "OLED", "OLED_PLUS" -> true
         "TIME_CYCLE" -> {
             val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
             hour < 7 || hour >= 19
@@ -34,6 +34,7 @@ fun BellTimeTheme(
 
     val context = LocalContext.current
     val isOled = displayMode == "OLED"
+    val isOledPlus = displayMode == "OLED_PLUS"
 
     val defaultAccent = Color(0xFF3F51B5) // Vibrant Indigo accent
     val useSystemAccent = accentColorHex.isNullOrBlank() ||
@@ -43,8 +44,8 @@ fun BellTimeTheme(
     val finalColorScheme = when {
         useSystemAccent && dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val systemScheme = if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            if (isOled) {
-                systemScheme.copy(
+            when {
+                isOledPlus -> systemScheme.copy(
                     background = Color.Black,
                     onBackground = Color.White,
                     surface = Color.Black,
@@ -56,12 +57,23 @@ fun BellTimeTheme(
                     surfaceContainerHighest = Color.Black,
                     surfaceTint = systemScheme.primary
                 )
-            } else {
-                systemScheme
+                isOled -> systemScheme.copy(
+                    background = Color.Black,
+                    onBackground = Color.White,
+                    surface = Color(0xFF141414),
+                    onSurface = Color.White,
+                    surfaceContainerLowest = Color.Black,
+                    surfaceContainerLow = Color(0xFF121212),
+                    surfaceContainer = Color(0xFF181818),
+                    surfaceContainerHigh = Color(0xFF202020),
+                    surfaceContainerHighest = Color(0xFF282828),
+                    surfaceTint = systemScheme.primary
+                )
+                else -> systemScheme
             }
         }
         else -> {
-            createCustomColorScheme(userAccent, isDark, isOled)
+            createCustomColorScheme(userAccent, isDark, isOled, isOledPlus)
         }
     }
 
@@ -72,13 +84,43 @@ fun BellTimeTheme(
     )
 }
 
-private fun createCustomColorScheme(accent: Color, isDark: Boolean, isOled: Boolean): androidx.compose.material3.ColorScheme {
-    val bg = if (isOled) Color(0xFF000000) else if (isDark) Color(0xFF121212) else Color(0xFFFBFAFC)
-    val surface = if (isOled) Color(0xFF000000) else if (isDark) Color(0xFF1E1E1E) else Color(0xFFFFFFFF)
-    val surfaceLow = if (isOled) Color(0xFF000000) else if (isDark) Color(0xFF181818) else Color(0xFFF8F7FA)
-    val surfaceHigh = if (isOled) Color(0xFF000000) else if (isDark) Color(0xFF262626) else Color(0xFFF3F1F6)
+private fun createCustomColorScheme(
+    accent: Color,
+    isDark: Boolean,
+    isOled: Boolean,
+    isOledPlus: Boolean
+): androidx.compose.material3.ColorScheme {
+    val bg = when {
+        isOledPlus || isOled -> Color(0xFF000000)
+        isDark -> Color(0xFF121212)
+        else -> Color(0xFFFBFAFC)
+    }
+    val surface = when {
+        isOledPlus -> Color(0xFF000000)
+        isOled -> Color(0xFF141414)
+        isDark -> Color(0xFF1E1E1E)
+        else -> Color(0xFFFFFFFF)
+    }
+    val surfaceLow = when {
+        isOledPlus -> Color(0xFF000000)
+        isOled -> Color(0xFF121212)
+        isDark -> Color(0xFF181818)
+        else -> Color(0xFFF8F7FA)
+    }
+    val surfaceHigh = when {
+        isOledPlus -> Color(0xFF000000)
+        isOled -> Color(0xFF202020)
+        isDark -> Color(0xFF262626)
+        else -> Color(0xFFF3F1F6)
+    }
+    val surfaceHighest = when {
+        isOledPlus -> Color(0xFF000000)
+        isOled -> Color(0xFF282828)
+        isDark -> Color(0xFF262626)
+        else -> Color(0xFFF3F1F6)
+    }
 
-    return if (isDark || isOled) {
+    return if (isDark || isOled || isOledPlus) {
         darkColorScheme(
             primary = accent,
             onPrimary = Color.Black,
@@ -98,9 +140,9 @@ private fun createCustomColorScheme(accent: Color, isDark: Boolean, isOled: Bool
             onSurface = Color.White,
             surfaceContainerLowest = Color(0xFF000000),
             surfaceContainerLow = surfaceLow,
-            surfaceContainer = surface,
+            surfaceContainer = if (isOled) Color(0xFF181818) else surface,
             surfaceContainerHigh = surfaceHigh,
-            surfaceContainerHighest = surfaceHigh,
+            surfaceContainerHighest = surfaceHighest,
             surfaceTint = accent
         )
     } else {

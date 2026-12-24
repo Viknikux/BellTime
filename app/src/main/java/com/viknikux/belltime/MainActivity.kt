@@ -37,21 +37,31 @@ class MainActivity : ComponentActivity() {
     private var incomingBackupJob: Job? = null
     @Volatile private var initialStateLoading = true
 
+    private var wentToBackground = false
+    private var ignoreNextStart = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         splashScreen.setKeepOnScreenCondition { initialStateLoading }
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handleIncomingIntent(intent)
-        if (savedInstanceState == null) recordAppOpen()
+        ignoreNextStart = true
+        if (savedInstanceState == null) recordColdAppOpen()
         val initialRoute = intent?.getStringExtra(ProfileRestartManager.EXTRA_INITIAL_ROUTE)
+        val restoredRoute = savedInstanceState?.getString(KEY_RESOLVED_ROUTE)
+        if (restoredRoute != null) {
+            resolvedInitialRoute.value = restoredRoute
+            initialStateLoading = false
+        }
 
         setContent {
             val settingsFlow = BellTimeApplication.instance.settingsRepository.settings
             val settings by settingsFlow.collectAsStateWithLifecycle(initialValue = null)
             val incomingRoute by incomingBackupRoute
             val resolvedRoute by resolvedInitialRoute
-            LaunchedEffect(Unit) {
+            LaunchedEffect(restoredRoute) {
+                if (restoredRoute != null) return@LaunchedEffect
                 val initialDestination = withContext(Dispatchers.IO) {
                     runCatching {
                         val db = BellTimeApplication.instance.database
@@ -78,7 +88,9 @@ class MainActivity : ComponentActivity() {
                     }
                         .getOrElse { initialRoute ?: "dashboard" }
                 }
-                resolvedInitialRoute.value = initialDestination
+                if (resolvedInitialRoute.value == null) {
+                    resolvedInitialRoute.value = initialDestination
+                }
                 // Let Navigation 3 and its initial screen state consume those emissions
                 // before releasing the system splash.
                 delay(160)
@@ -104,18 +116,53 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (ignoreNextStart) {
+            ignoreNextStart = false
+            return
+        }
+        if (wentToBackground) {
+            wentToBackground = false
+            recordWarmAppOpen()
+        }
+    }
+
+    override fun onStop() {
+        if (!isChangingConfigurations) {
+            wentToBackground = true
+        }
+        super.onStop()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        resolvedInitialRoute.value?.let { outState.putString(KEY_RESOLVED_ROUTE, it) }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIncomingIntent(intent)
-        if (intent.action == Intent.ACTION_VIEW) recordAppOpen()
+        if (intent.action == Intent.ACTION_VIEW && !wentToBackground && !ignoreNextStart) {
+            recordWarmAppOpen()
+        }
     }
 
-    private fun recordAppOpen() {
+    private fun recordColdAppOpen() {
         lifecycleScope.launch(Dispatchers.IO) {
             runCatching {
                 BellTimeApplication.instance.database.dailyUsageStatDao()
                     .incrementOpenCount(TimeUtils.getTodayIsoDate())
+            }
+        }
+    }
+
+    private fun recordWarmAppOpen() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching {
+                BellTimeApplication.instance.database.dailyUsageStatDao()
+                    .incrementWarmOpenCount(TimeUtils.getTodayIsoDate())
             }
         }
     }
@@ -137,6 +184,10 @@ class MainActivity : ComponentActivity() {
             )
             withContext(Dispatchers.Main) { incomingBackupRoute.value = route }
         }
+    }
+
+    companion object {
+        private const val KEY_RESOLVED_ROUTE = "resolved_initial_route"
     }
 }
 

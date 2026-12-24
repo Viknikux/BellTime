@@ -13,6 +13,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -179,17 +181,12 @@ fun FocusTimerScreen(
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             if (activeSession != null) {
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = if (showHeader) 20.dp else 0.dp, vertical = if (showHeader) 12.dp else 0.dp),
-                    contentAlignment = Alignment.Center
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
                         if (!showHeader && selectedReminder == null) {
                             OutlinedButton(
                                 onClick = { showReminderPicker = true },
@@ -236,14 +233,21 @@ fun FocusTimerScreen(
                                     }
                                 }
                             }
-                            Spacer(Modifier.height(16.dp))
                         }
-
-                        ExpressiveActiveFocusSection(
-                            session = activeSession,
-                            remainingMillis = state.remainingMillis,
-                            onAction = viewModel::dispatchAction
-                        )
+                    BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                        val viewportHeight = maxHeight
+                        Column(
+                            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                                .heightIn(min = viewportHeight),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            ExpressiveActiveFocusSection(
+                                session = activeSession,
+                                remainingMillis = state.remainingMillis,
+                                onAction = viewModel::dispatchAction
+                            )
+                        }
                     }
                 }
             } else {

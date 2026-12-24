@@ -108,6 +108,7 @@ private val StudyDayNames = listOf("Monday", "Tuesday", "Wednesday", "Thursday",
 fun StudyScreen(
     initialReminderId: Long? = null,
     onStartReminderFocus: (Long?) -> Unit,
+    onSectionChanged: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: StudyViewModel = viewModel(factory = StudyViewModel.factory())
 ) {
@@ -120,6 +121,10 @@ fun StudyScreen(
     var month by remember { mutableStateOf(YearMonth.from(simulatedToday)) }
     var selectedDate by remember { mutableStateOf(simulatedToday) }
     var overrideDialog by remember { mutableStateOf(false) }
+
+    androidx.compose.runtime.LaunchedEffect(section) {
+        onSectionChanged()
+    }
 
     Scaffold(modifier = modifier.fillMaxSize()) { padding ->
         Column(
@@ -204,12 +209,21 @@ fun StudyScreen(
                     modifier = Modifier.weight(1f)
                 )
                 else -> {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Button(onClick = { editingReminder = null; showReminderEditor = true }, modifier = Modifier.weight(1f)) {
                             Icon(Icons.Rounded.Add, contentDescription = null)
                             Text("New reminder")
                         }
-                        FilterChip(selected = completedVisible, onClick = { completedVisible = !completedVisible }, label = { Text(if (completedVisible) "Showing all" else "Completed") })
+                        FilterChip(
+                            selected = completedVisible,
+                            onClick = { completedVisible = !completedVisible },
+                            label = { Text(if (completedVisible) "Showing all" else "Completed") },
+                            shape = CircleShape
+                        )
                     }
                     val visible = state.reminders.filter { completedVisible || !it.isCompleted }.sortedBy { it.dueDateMillis }
                     if (visible.isEmpty()) {
@@ -295,7 +309,17 @@ private fun StudyReminderCard(
             listOfNotNull(subjectName, classText).takeIf { it.isNotEmpty() }?.let {
                 Text(it.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (reminder.remindBeforeMinutes > 0) Text("Alert ${formatLead(reminder.remindBeforeMinutes)} before", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val alertOffsets = reminder.getAlertOffsetsMinutes()
+            if (alertOffsets.isNotEmpty()) {
+                val labels = alertOffsets.joinToString(", ") { offset ->
+                    if (offset == 0) "At due time" else "${formatLead(offset)} before"
+                }
+                Text(
+                    text = if (alertOffsets.size == 1) "Alert: $labels" else "Alerts: $labels",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onFocus) {
                     Icon(Icons.Rounded.Timer, contentDescription = null)
@@ -633,9 +657,16 @@ private fun ReminderEditorDialog(
     var autoLinkedShiftType by remember { mutableStateOf<Int?>(reminder?.linkedShiftType) }
 
     // Alert Lead times state
-    val initialLead = reminder?.remindBeforeMinutes ?: defaultLeadMinutes
+    val initialAlerts = remember(reminder?.id, reminder?.remindBeforeMinutesListJson, reminder?.remindBeforeMinutes, defaultLeadMinutes) {
+        val existing = reminder?.getAlertOffsetsMinutes().orEmpty()
+        when {
+            existing.isNotEmpty() -> existing
+            reminder == null && defaultLeadMinutes > 0 -> listOf(defaultLeadMinutes)
+            else -> emptyList()
+        }
+    }
     var alertTimesList by remember(reminder?.id) {
-        mutableStateOf(if (initialLead > 0) listOf(initialLead) else emptyList())
+        mutableStateOf(initialAlerts)
     }
     var newLeadAmount by remember { mutableStateOf("15") }
     var newLeadUnit by remember { mutableStateOf("Minutes") }
@@ -958,6 +989,7 @@ private fun ReminderEditorDialog(
             Button(
                 onClick = {
                     val primaryLead = alertTimesList.firstOrNull() ?: 0
+                    val encodedAlerts = Reminder.encodeAlertOffsetsMinutes(alertTimesList)
                     onSave(
                         Reminder(
                             id = reminder?.id ?: 0,
@@ -968,9 +1000,12 @@ private fun ReminderEditorDialog(
                             isCompleted = reminder?.isCompleted ?: false,
                             focusMinutesLogged = reminder?.focusMinutesLogged ?: 0,
                             remindBeforeMinutes = primaryLead,
+                            remindBeforeMinutesListJson = encodedAlerts,
+                            customTypeLabel = reminder?.customTypeLabel,
                             linkedDayOfWeek = autoLinkedDayOfWeek,
                             linkedPeriodIndex = autoLinkedPeriodIndex,
-                            linkedShiftType = autoLinkedShiftType
+                            linkedShiftType = autoLinkedShiftType,
+                            note = reminder?.note.orEmpty()
                         )
                     )
                 },

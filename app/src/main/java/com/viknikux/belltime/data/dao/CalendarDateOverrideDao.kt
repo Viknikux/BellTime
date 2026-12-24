@@ -35,4 +35,10 @@ interface CalendarDateOverrideDao {
 
     @Query("DELETE FROM calendar_date_overrides")
     suspend fun clearAll()
+
+    @Query("DELETE FROM calendar_date_overrides WHERE UPPER(kind) = 'HOLIDAY'")
+    suspend fun clearHolidays()
+
+    @Query("DELETE FROM calendar_date_overrides WHERE UPPER(kind) = 'ABSENT'")
+    suspend fun clearAbsences()
 }

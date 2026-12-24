@@ -122,7 +122,7 @@ fun TimetableEditorScreen(
     Scaffold(modifier = modifier.fillMaxSize()) { padding ->
         Column(
             modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 24.dp),
+                .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = com.viknikux.belltime.ui.navigation.LocalBottomNavScrollPadding.current),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text("Timetable", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
@@ -179,7 +179,11 @@ fun TimetableEditorScreen(
                             canMoveDown = index < visibleItems.lastIndex,
                             onMoveUp = { viewModel.swapClassContent(item.scheduleItem, visibleItems[index - 1].scheduleItem) },
                             onMoveDown = { viewModel.swapClassContent(item.scheduleItem, visibleItems[index + 1].scheduleItem) },
-                            onEdit = { item.subject?.let { editSubject = it } },
+                            onEdit = {
+                                val resolvedSubject = state.allSubjects.firstOrNull { it.id == item.subjectId }
+                                    ?: item.subject
+                                if (resolvedSubject != null) editSubject = resolvedSubject
+                            },
                             onDeleteFromDay = { viewModel.deleteScheduleItem(item.id) },
                         )
                     }
@@ -438,10 +442,10 @@ private fun NewSubjectDialog(nextPeriod: Int, onDismiss: () -> Unit, onSave: (Su
 
 @Composable
 private fun EditSubjectDialog(subject: Subject, initialRoom: String, onDismiss: () -> Unit, onSave: (Subject) -> Unit, onDelete: () -> Unit) {
-    var name by remember(subject.id) { mutableStateOf(subject.name) }
-    var color by remember(subject.id) { mutableStateOf(subject.colorHex) }
+    var name by remember(subject.id, subject.name) { mutableStateOf(subject.name) }
+    var color by remember(subject.id, subject.colorHex) { mutableStateOf(subject.colorHex) }
     var room by remember(subject.id, initialRoom) { mutableStateOf(initialRoom) }
-    var teacher by remember(subject.id) { mutableStateOf(subject.teacher) }
+    var teacher by remember(subject.id, subject.teacher) { mutableStateOf(subject.teacher) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit ${subject.name}") },

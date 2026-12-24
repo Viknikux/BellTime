@@ -1,6 +1,8 @@
 package com.viknikux.belltime.ui.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,8 +22,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Warning
+import com.viknikux.belltime.ui.navigation.liquid.LiquidGlassSupport
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -124,7 +129,7 @@ fun NavigationBarSettingsScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 24.dp),
+                .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = com.viknikux.belltime.ui.navigation.LocalBottomNavScrollPadding.current),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // 1. Navigation Bar Mode
@@ -190,53 +195,64 @@ fun NavigationBarSettingsScreen(
                 }
             }
 
-            // 3. Bar Appearance
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Bar Appearance & Surface", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(
-                        "Set transparency, opaque surface, live backdrop blur, glassmorphism, or custom colors.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    val appearances = buildList {
-                        add("TRANSPARENT" to "Transparent")
-                        add("OPAQUE" to "Opaque")
-                        add("BLUR" to "Live Blur")
-                        if (state.navigationBarMode == "FLOATING") add("GLASSMORPHISM" to "Glassmorphism")
-                        add("CUSTOM" to "Custom Color")
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            appearances.take(3).forEach { (key, label) ->
-                                FilterChip(
-                                    selected = state.navigationBarAppearance.uppercase() == key,
-                                    onClick = { viewModel.setNavigationBarAppearance(key) },
-                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                                    modifier = Modifier.weight(1f)
-                                )
+            // 3. Bar Appearance (Floating bar only)
+            if (state.navigationBarMode == "FLOATING") {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Bar Appearance & Surface", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Set transparency, opaque surface, live backdrop blur, or glassmorphism.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        val appearances = listOf(
+                            "TRANSPARENT" to "Transparent",
+                            "OPAQUE" to "Opaque",
+                            "BLUR" to "Live Blur",
+                            "GLASSMORPHISM" to "Glassmorphism",
+                            "LIQUID_GLASS" to "Liquid Glass"
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                appearances.take(3).forEach { (key, label) ->
+                                    FilterChip(
+                                        selected = state.navigationBarAppearance.uppercase() == key,
+                                        onClick = { viewModel.setNavigationBarAppearance(key) },
+                                        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                appearances.drop(3).forEach { (key, label) ->
+                                    FilterChip(
+                                        selected = state.navigationBarAppearance.uppercase() == key,
+                                        onClick = { viewModel.setNavigationBarAppearance(key) },
+                                        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
                             }
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            appearances.drop(3).forEach { (key, label) ->
-                                FilterChip(
-                                    selected = state.navigationBarAppearance.uppercase() == key,
-                                    onClick = { viewModel.setNavigationBarAppearance(key) },
-                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
+                        if (state.navigationBarAppearance.uppercase() == "LIQUID_GLASS") {
+                            Text(
+                                "Optical meniscus refraction and chromatic dispersion use Android 13+ shaders; older versions use frosted glass with full spring physics.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
             }
 
-            // 4. Blur Radius Slider (Visible in Live Blur or Glassmorphism mode)
-            if (state.navigationBarAppearance.uppercase() in setOf("BLUR", "GLASSMORPHISM")) {
+            // 4. Blur Radius Slider (Floating Live Blur or Glassmorphism mode only; hidden for Liquid Glass preset)
+            if (state.navigationBarMode == "FLOATING" &&
+                state.navigationBarAppearance.uppercase() in setOf("BLUR", "GLASSMORPHISM")
+            ) {
                 Card(
                     shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -277,41 +293,196 @@ fun NavigationBarSettingsScreen(
                 }
             }
 
-            // 5. Opacity is available for both floating and docked bars.
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                modifier = Modifier.fillMaxWidth()
+            // 4b. Liquid Glass Optics & Physics (Floating Liquid Glass mode only)
+            if (state.navigationBarMode == "FLOATING" &&
+                state.navigationBarAppearance.uppercase() == "LIQUID_GLASS"
             ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                val liquidGlassShaderSupported = LiquidGlassSupport.isRuntimeShaderSupported
+                var bouncinessDraft by remember(state.liquidGlassBounciness) {
+                    mutableFloatStateOf(state.liquidGlassBounciness.coerceIn(0f, 1f))
+                }
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
-                            if (state.navigationBarMode == "DOCKED") "Docked Bar Transparency" else "Floating Bar Transparency",
+                            "Liquid Glass Physics",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
-                        Text(
-                            text = "${(pillOpacityDraft * 100).toInt()}%",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                        if (liquidGlassShaderSupported) {
+                            var distortionDraft by remember(state.liquidGlassDistortionStrength) {
+                                mutableFloatStateOf(state.liquidGlassDistortionStrength.coerceIn(0f, 2f))
+                            }
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Distortion Strength", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    text = "${(distortionDraft * 100).toInt()}%",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Slider(
+                                value = distortionDraft,
+                                onValueChange = { distortionDraft = it.coerceIn(0f, 2f) },
+                                onValueChangeFinished = { viewModel.setLiquidGlassDistortionStrength(distortionDraft) },
+                                valueRange = 0f..2f
+                            )
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.errorContainer)
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Warning,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "True Liquid Glass distortion is not supported on this device (requires Android 13 or newer). Blur and reflections will be used instead.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                        }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Animation Bounciness", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = "${(bouncinessDraft * 100).toInt()}%",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Slider(
+                            value = bouncinessDraft,
+                            onValueChange = { bouncinessDraft = it.coerceIn(0f, 1f) },
+                            onValueChangeFinished = { viewModel.setLiquidGlassBounciness(bouncinessDraft) },
+                            valueRange = 0f..1f
                         )
                     }
-                    Text(
-                        "Adjust the navigation bar surface opacity. Opaque mode keeps the bar fully opaque.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Slider(
-                        value = pillOpacityDraft,
-                        onValueChange = { pillOpacityDraft = it.coerceIn(0.1f, 1f) },
-                        onValueChangeFinished = { viewModel.setPillOpacity(pillOpacityDraft) },
-                        valueRange = 0.1f..1.0f
-                    )
+                }
+            }
+
+            // 4c. Glass Reflections (Floating Liquid Glass & Glassmorphism)
+            if (state.navigationBarMode == "FLOATING" &&
+                state.navigationBarAppearance.uppercase() in setOf("GLASSMORPHISM", "LIQUID_GLASS")
+            ) {
+                var reflectionStrengthDraft by remember(state.glassReflectionStrength) {
+                    mutableFloatStateOf(state.glassReflectionStrength.coerceIn(0f, 2f))
+                }
+                var reflectionSensitivityDraft by remember(state.glassReflectionSensitivity) {
+                    mutableFloatStateOf(state.glassReflectionSensitivity.coerceIn(0.2f, 2.5f))
+                }
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            "Glass Reflections",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Reflection Strength", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = "${(reflectionStrengthDraft * 100).toInt()}%",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Slider(
+                            value = reflectionStrengthDraft,
+                            onValueChange = { reflectionStrengthDraft = it.coerceIn(0f, 2f) },
+                            onValueChangeFinished = { viewModel.setGlassReflectionStrength(reflectionStrengthDraft) },
+                            valueRange = 0f..2f
+                        )
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Reflection Sensitivity", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = String.format(java.util.Locale.US, "%.1f×", reflectionSensitivityDraft),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Slider(
+                            value = reflectionSensitivityDraft,
+                            onValueChange = { reflectionSensitivityDraft = it.coerceIn(0.2f, 2.5f) },
+                            onValueChangeFinished = { viewModel.setGlassReflectionSensitivity(reflectionSensitivityDraft) },
+                            valueRange = 0.2f..2.5f
+                        )
+                    }
+                }
+            }
+
+            // 5. Opacity slider (Floating Transparent preset only)
+            if (state.navigationBarMode == "FLOATING" &&
+                state.navigationBarAppearance.uppercase() == "TRANSPARENT"
+            ) {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Floating Bar Transparency",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "${(pillOpacityDraft * 100).toInt()}%",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Text(
+                            "Adjust the navigation bar surface opacity.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Slider(
+                            value = pillOpacityDraft,
+                            onValueChange = { pillOpacityDraft = it.coerceIn(0.1f, 1f) },
+                            onValueChangeFinished = { viewModel.setPillOpacity(pillOpacityDraft) },
+                            valueRange = 0.1f..1.0f
+                        )
+                    }
                 }
             }
 
@@ -332,25 +503,40 @@ fun NavigationBarSettingsScreen(
 
                     // Navbar Background Color
                     Text("Navbar Background Color", style = MaterialTheme.typography.labelLarge)
+                    FilterChip(
+                        selected = state.navBarBackgroundColor.equals("SYSTEM", ignoreCase = true),
+                        onClick = { viewModel.setNavBarBackgroundColor("SYSTEM") },
+                        label = { Text("System") }
+                    )
                     Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        PresetNavBarBgColors.forEach { color ->
-                            val isSystem = color == "SYSTEM"
+                        PresetNavBarBgColors.filterNot { it == "SYSTEM" }.forEach { color ->
                             val isSelected = state.navBarBackgroundColor.equals(color, ignoreCase = true)
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { viewModel.setNavBarBackgroundColor(color) },
-                                label = { Text(if (isSystem) "System" else color) },
-                                leadingIcon = {
-                                    if (!isSystem) {
-                                        Box(
-                                            modifier = Modifier.size(16.dp).clip(CircleShape).background(parseHexColor(color))
-                                        )
-                                    }
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(parseHexColor(color))
+                                    .border(
+                                        width = if (isSelected) 3.dp else 1.dp,
+                                        color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant,
+                                        shape = CircleShape
+                                    )
+                                    .clickable { viewModel.setNavBarBackgroundColor(color) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "Selected",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
-                            )
+                            }
                         }
                     }
                     Row(
@@ -381,25 +567,40 @@ fun NavigationBarSettingsScreen(
 
                     // Highlighter Pill Color
                     Text("Highlighter Pill Color", style = MaterialTheme.typography.labelLarge)
+                    FilterChip(
+                        selected = state.navBarHighlighterColor.equals("SYSTEM", ignoreCase = true),
+                        onClick = { viewModel.setNavBarHighlighterColor("SYSTEM") },
+                        label = { Text("System") }
+                    )
                     Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        PresetHighlighterColors.forEach { color ->
-                            val isSystem = color == "SYSTEM"
+                        PresetHighlighterColors.filterNot { it == "SYSTEM" }.forEach { color ->
                             val isSelected = state.navBarHighlighterColor.equals(color, ignoreCase = true)
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { viewModel.setNavBarHighlighterColor(color) },
-                                label = { Text(if (isSystem) "System Accent" else color) },
-                                leadingIcon = {
-                                    if (!isSystem) {
-                                        Box(
-                                            modifier = Modifier.size(16.dp).clip(CircleShape).background(parseHexColor(color))
-                                        )
-                                    }
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(parseHexColor(color))
+                                    .border(
+                                        width = if (isSelected) 3.dp else 1.dp,
+                                        color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant,
+                                        shape = CircleShape
+                                    )
+                                    .clickable { viewModel.setNavBarHighlighterColor(color) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "Selected",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
-                            )
+                            }
                         }
                     }
                     Row(
@@ -517,6 +718,39 @@ fun NavigationBarSettingsScreen(
                                 )
                             }
                         }
+                    }
+                }
+            }
+            // 8. Disable autohide (Floating pill mode only)
+            if (state.navigationBarMode == "FLOATING") {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                "Disable autohide",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "Keep the floating navigation pill visible while scrolling.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = state.disableNavBarAutohide,
+                            onCheckedChange = viewModel::setDisableNavBarAutohide
+                        )
                     }
                 }
             }

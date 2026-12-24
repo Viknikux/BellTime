@@ -14,7 +14,7 @@ import kotlinx.coroutines.runBlocking
 
 @Database(
     entities = [ScheduleProfile::class],
-    version = 3,
+    version = 2,
     exportSchema = false
 )
 abstract class BellTimeProfilesDatabase : RoomDatabase() {
@@ -54,6 +54,11 @@ abstract class BellTimeProfilesDatabase : RoomDatabase() {
             }
         }
 
+        /** Profile schema version 3 was a version-only bump; downgrade safely without data loss. */
+        private val MIGRATION_3_2 = object : Migration(3, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) = Unit
+        }
+
         fun getDatabase(context: Context): BellTimeProfilesDatabase {
             INSTANCE?.let { return it }
             return synchronized(this) {
@@ -65,8 +70,7 @@ abstract class BellTimeProfilesDatabase : RoomDatabase() {
                     BellTimeProfilesDatabase::class.java,
                     "belltime_profiles_master.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
-                    .fallbackToDestructiveMigration(true)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_3_2)
                     .build()
 
                 try {
@@ -76,21 +80,23 @@ abstract class BellTimeProfilesDatabase : RoomDatabase() {
                         val legacyProfiles = readLegacyProfiles(appContext)
                         instance.runInTransaction {
                             val dao = instance.scheduleProfileDao()
-                            val currentProfiles = dao.getAllProfilesSyncBlocking()
-                            if (currentProfiles.isEmpty()) {
+                            var currentProfiles = dao.getAllProfilesSyncBlocking()
+                            if (currentProfiles.isEmpty() && legacyProfiles.isNotEmpty()) {
                                 legacyProfiles.forEach { profile ->
                                     dao.insertProfileSync(profile.copy(isSelected = false))
                                 }
+                                currentProfiles = dao.getAllProfilesSyncBlocking()
                             }
 
-                            val profiles = dao.getAllProfilesSyncBlocking()
+                            val profiles = currentProfiles
                             if (profiles.isEmpty()) {
                                 dao.insertProfileSync(
                                     ScheduleProfile(name = "Default Profile", isSelected = true)
                                 )
                             } else {
-                                val selected = profiles.firstOrNull { it.isSelected } ?: profiles.first()
-                                dao.setActiveProfileSync(selected.id)
+                                val selectedId = profiles.firstOrNull { it.isSelected }?.id
+                                    ?: profiles.first().id
+                                dao.setActiveProfileSync(selectedId)
                             }
                         }
                     }
@@ -159,5 +165,54 @@ abstract class BellTimeProfilesDatabase : RoomDatabase() {
                 legacyDatabase.close()
             }
         }
+
+        /** Finds old per-profile databases whose profile rows were lost from the master DB. */
+        private fun findProfileDatabaseIds(context: Context): List<Long> =
+            context.databaseList().mapNotNull { fileName ->
+                PROFILE_DATABASE_NAME.matchEntire(fileName)?.groupValues?.getOrNull(1)?.toLongOrNull()
+            }.filter { it > 1L }.distinct()
+
+        private fun hasProfileData(context: Context, profileId: Long): Boolean {
+            val file = context.getDatabasePath(BellTimeDatabase.databaseNameForProfile(profileId))
+            if (!file.exists() || file.length() == 0L) return false
+            return runCatching {
+                SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                    val hasContentRows = PROFILE_DATA_TABLES.any { table ->
+                        val exists = db.rawQuery(
+                            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
+                            arrayOf(table)
+                        ).use { it.moveToFirst() }
+                        exists && db.rawQuery("SELECT 1 FROM `$table` LIMIT 1", null).use { it.moveToFirst() }
+                    }
+                    val hasSettingsTable = db.rawQuery(
+                        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'app_settings' LIMIT 1",
+                        null
+                    ).use { it.moveToFirst() }
+                    val hasCustomSettings = hasSettingsTable && db.rawQuery(
+                        "SELECT 1 FROM app_settings WHERE accentColor != 'SYSTEM' OR displayMode != 'SYSTEM' OR " +
+                            "isDndAutoEnabled != 0 OR dndMode != 'DND' OR dndRestoreMode != 'RESTORE_PREVIOUS' OR " +
+                            "opacityWidget != 1.0 OR offHoursWidgetMode != 'NOT_IN_SCHOOL' LIMIT 1",
+                        null
+                    ).use { it.moveToFirst() }
+                    hasContentRows || hasCustomSettings
+                }
+            }.getOrDefault(false)
+        }
+
+        private fun profileDatabaseLastModified(context: Context, profileId: Long): Long =
+            context.getDatabasePath(BellTimeDatabase.databaseNameForProfile(profileId)).lastModified()
+
+        private val PROFILE_DATABASE_NAME = Regex("belltime_profile_(\\d+)\\.db")
+        private val PROFILE_DATA_TABLES = listOf(
+            "subjects",
+            "schedule_items",
+            "period_configs",
+            "shift_rotations",
+            "quick_shifts",
+            "reminders",
+            "calendar_date_overrides",
+            "focus_session",
+            "focus_session_history"
+        )
     }
 }

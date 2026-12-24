@@ -9,7 +9,7 @@ data class AppSettings(
     @PrimaryKey
     val id: Long = 1,
     val accentColor: String = "SYSTEM",
-    val displayMode: String = "SYSTEM", // "SYSTEM", "LIGHT", "DARK", "OLED", "TIME_CYCLE"
+    val displayMode: String = "SYSTEM", // "SYSTEM", "LIGHT", "DARK", "OLED", "OLED_PLUS", "TIME_CYCLE"
     val isDndAutoEnabled: Boolean = false,
     val dndMode: String = "DND", // "DND", "SILENT", "VIBRATE"
     val dndRestoreMode: String = "RESTORE_PREVIOUS", // "RESTORE_PREVIOUS", "NORMAL"
@@ -18,7 +18,12 @@ data class AppSettings(
     @ColumnInfo(defaultValue = "'SYSTEM'") val widgetBackgroundColor: String = "SYSTEM",
     @ColumnInfo(defaultValue = "'FLOATING'") val navigationBarMode: String = "FLOATING", // "FLOATING", "DOCKED"
     @ColumnInfo(defaultValue = "0") val disableAnimations: Boolean = false,
-    @ColumnInfo(defaultValue = "'TRANSPARENT'") val navigationBarAppearance: String = "TRANSPARENT", // TRANSPARENT, OPAQUE, BLUR, GLASSMORPHISM, CUSTOM
+    @ColumnInfo(defaultValue = "0") val disableNavBarAutohide: Boolean = false,
+    @ColumnInfo(defaultValue = "1.0") val liquidGlassDistortionStrength: Float = 1.0f,
+    @ColumnInfo(defaultValue = "1.0") val glassReflectionStrength: Float = 1.0f,
+    @ColumnInfo(defaultValue = "1.0") val glassReflectionSensitivity: Float = 1.0f,
+    @ColumnInfo(defaultValue = "0.5") val liquidGlassBounciness: Float = 0.5f,
+    @ColumnInfo(defaultValue = "'GLASSMORPHISM'") val navigationBarAppearance: String = "GLASSMORPHISM", // TRANSPARENT, OPAQUE, BLUR, GLASSMORPHISM
     @ColumnInfo(defaultValue = "1") val navigationBarHaptics: Boolean = true,
     @ColumnInfo(defaultValue = "'MEDIUM'") val hapticStrength: String = "MEDIUM", // LIGHT, MEDIUM, HEAVY
     @ColumnInfo(defaultValue = "1") val isGaussianBlurEnabled: Boolean = true,

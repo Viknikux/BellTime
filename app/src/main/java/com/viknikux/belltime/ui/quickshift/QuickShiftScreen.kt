@@ -1,6 +1,7 @@
 package com.viknikux.belltime.ui.quickshift
 
 import android.widget.Toast
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -74,58 +75,195 @@ fun QuickShiftScreen(
     onMovePeriodDown: (Int) -> Unit = {},
     onRemovePeriod: (Int) -> Unit = {},
     onAddTempPeriod: (Subject) -> Unit = {},
+    onUpdatePeriodClassroom: (Int, String) -> Unit = { _, _ -> },
     onResetQuickShift: (() -> Unit) -> Unit = {},
+    onSelectDate: (String) -> Unit = {},
+    onResetToToday: () -> Unit = {},
+    onDeleteScheduled: (String) -> Unit = {},
     onNavigateBack: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var showAddTempSubjectDialog by remember { mutableStateOf(false) }
+    var editingClassroomIndex by remember { mutableStateOf<Int?>(null) }
+
+    fun openScheduleDatePicker() {
+        val cal = java.util.Calendar.getInstance()
+        val parts = state.selectedDateIso.split("-").mapNotNull(String::toIntOrNull)
+        if (parts.size == 3) {
+            cal.set(parts[0], parts[1] - 1, parts[2])
+        } else {
+            cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
+        }
+        android.app.DatePickerDialog(
+            context,
+            { _, year, month, dayOfMonth ->
+                val iso = String.format(java.util.Locale.US, "%04d-%02d-%02d", year, month + 1, dayOfMonth)
+                onSelectDate(iso)
+            },
+            cal.get(java.util.Calendar.YEAR),
+            cal.get(java.util.Calendar.MONTH),
+            cal.get(java.util.Calendar.DAY_OF_MONTH)
+        ).apply {
+            datePicker.minDate = System.currentTimeMillis() - 1000L
+        }.show()
+    }
 
     Scaffold(
                 modifier = modifier
     ) { innerPadding ->
         LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 120.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = com.viknikux.belltime.ui.navigation.LocalBottomNavScrollPadding.current),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // The explainer is deliberately static: adjusting the schedule never changes its layout.
+            // Frameless header matching Timetable's dark, open typography hierarchy.
             item {
-                Card(
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer
-                    ),
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    Text(
+                        text = if (state.isScheduledFutureDate) "Scheduled Quick Shift" else "Quick Shift",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        text = if (state.isScheduledFutureDate) {
+                            "Editing ${state.selectedDateIso}. No effect now — applies automatically on that date."
+                        } else {
+                            "Adjust class lengths, reorder today's schedule, or schedule a future date."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // Compact action row to schedule a future QuickShift + upcoming scheduled list
+            item {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        Button(
+                            onClick = ::openScheduleDatePicker,
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.weight(1f)
                         ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Quick Shift",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                text = if (state.isScheduledFutureDate) {
+                                    state.selectedDateIso
+                                } else {
+                                    "Schedule QuickShift"
+                                },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Text(
-                            text = "Keep the first bell fixed. Adjust class lengths and reorder today's schedule.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        if (state.isScheduledFutureDate) {
+                            OutlinedButton(
+                                onClick = onResetToToday,
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = "Back to today",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    if (state.scheduledQuickShifts.isNotEmpty()) {
+                        Card(
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Upcoming Scheduled QuickShifts",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                state.scheduledQuickShifts.forEach { scheduled ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(
+                                                if (scheduled.dateIso == state.selectedDateIso) {
+                                                    MaterialTheme.colorScheme.secondaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                                }
+                                            )
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = scheduled.dateIso,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            val summary = buildList {
+                                                if (scheduled.quickShiftMinutes != 0) {
+                                                    add(
+                                                        if (scheduled.quickShiftMinutes > 0) "+${scheduled.quickShiftMinutes} min/class"
+                                                        else "${scheduled.quickShiftMinutes} min/class"
+                                                    )
+                                                }
+                                                if (!scheduled.overrideScheduleJson.isNullOrBlank()) {
+                                                    add("Custom order")
+                                                }
+                                            }.joinToString(" · ").ifBlank { "Saved override" }
+                                            Text(
+                                                text = summary,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        TextButton(onClick = { onSelectDate(scheduled.dateIso) }) {
+                                            Text("Edit")
+                                        }
+                                        IconButton(
+                                            onClick = { onDeleteScheduled(scheduled.dateIso) },
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Delete,
+                                                contentDescription = "Delete scheduled QuickShift",
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -270,7 +408,12 @@ fun QuickShiftScreen(
                                         .background(subColor)
                                 )
 
-                                Column(modifier = Modifier.weight(1f)) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { editingClassroomIndex = index }
+                                ) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Surface(
                                             color = MaterialTheme.colorScheme.primaryContainer,
@@ -296,14 +439,40 @@ fun QuickShiftScreen(
 
                                     Spacer(modifier = Modifier.height(2.dp))
 
-                                    Text(
-                                        text = "${TimeUtils.formatMinutesToTime(previewItem.startTimeMinutes)} - ${TimeUtils.formatMinutesToTime(previewItem.endTimeMinutes)}",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "${TimeUtils.formatMinutesToTime(previewItem.startTimeMinutes)} - ${TimeUtils.formatMinutesToTime(previewItem.endTimeMinutes)}",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.secondaryContainer,
+                                            shape = RoundedCornerShape(6.dp),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable { editingClassroomIndex = index }
+                                        ) {
+                                            Text(
+                                                text = item.classroom.ifBlank { "Add room" },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (item.classroom.isNotBlank()) {
+                                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
+                                                },
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
                                 }
 
                                 // Re-order arrows & remove button
@@ -379,6 +548,93 @@ fun QuickShiftScreen(
             }
         )
     }
+
+    // Edit Classroom Tag Dialog (works for both standard and scheduled QuickShift)
+    val editIndex = editingClassroomIndex
+    if (editIndex != null && editIndex in state.periodItems.indices) {
+        val targetItem = state.periodItems[editIndex].classItem
+        EditClassroomDialog(
+            subjectName = targetItem.subjectName,
+            currentClassroom = targetItem.classroom,
+            presetClassrooms = state.availableClassrooms,
+            onDismiss = { editingClassroomIndex = null },
+            onConfirm = { newRoom ->
+                onUpdatePeriodClassroom(editIndex, newRoom)
+                editingClassroomIndex = null
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditClassroomDialog(
+    subjectName: String,
+    currentClassroom: String,
+    presetClassrooms: List<String>,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var roomText by remember(currentClassroom) { mutableStateOf(currentClassroom) }
+    var presetMenuExpanded by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Classroom · $subjectName") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (presetClassrooms.isNotEmpty()) {
+                    ExposedDropdownMenuBox(
+                        expanded = presetMenuExpanded,
+                        onExpandedChange = { presetMenuExpanded = !presetMenuExpanded }
+                    ) {
+                        OutlinedTextField(
+                            value = roomText.takeIf { it in presetClassrooms } ?: "Choose saved room",
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Preset classroom") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = presetMenuExpanded) },
+                            modifier = Modifier
+                                .menuAnchor()
+                                .fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        ExposedDropdownMenu(
+                            expanded = presetMenuExpanded,
+                            onDismissRequest = { presetMenuExpanded = false }
+                        ) {
+                            presetClassrooms.forEach { preset ->
+                                DropdownMenuItem(
+                                    text = { Text(preset) },
+                                    onClick = {
+                                        roomText = preset
+                                        presetMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = roomText,
+                    onValueChange = { roomText = it },
+                    label = { Text("Classroom tag") },
+                    placeholder = { Text("e.g. Room 101 or Lab 3") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onConfirm(roomText.trim()) }) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }
 
 private fun snapQuickShiftMinutes(value: Float): Int =

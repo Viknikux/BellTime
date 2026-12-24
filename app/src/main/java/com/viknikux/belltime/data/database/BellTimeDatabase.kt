@@ -30,7 +30,7 @@ import java.util.concurrent.ConcurrentHashMap
         DailyUsageStat::class,
         FocusSessionHistory::class
     ],
-    version = 21,
+    version = 24,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -328,6 +328,107 @@ abstract class BellTimeDatabase : RoomDatabase() {
             }
         }
 
+        /** Adds multi-alert offsets while preserving every existing reminder row. */
+        private val MIGRATION_20_21 = object : Migration(20, 21) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val columns = mutableSetOf<String>()
+                db.query("PRAGMA table_info(`reminders`)").use { cursor ->
+                    val nameColumn = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) if (nameColumn >= 0) columns += cursor.getString(nameColumn)
+                }
+                if ("remindBeforeMinutesListJson" !in columns) {
+                    db.execSQL("ALTER TABLE reminders ADD COLUMN remindBeforeMinutesListJson TEXT NOT NULL DEFAULT ''")
+                }
+            }
+        }
+
+        /**
+         * Stable v20 has no multi-alert column. Rebuild only the reminders table when
+         * downgrading, copying all legacy fields and leaving every reminder intact.
+         */
+        private val MIGRATION_21_20 = object : Migration(21, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val columns = mutableSetOf<String>()
+                db.query("PRAGMA table_info(`reminders`)").use { cursor ->
+                    val nameColumn = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) if (nameColumn >= 0) columns += cursor.getString(nameColumn)
+                }
+                if ("remindBeforeMinutesListJson" !in columns) return
+
+                db.execSQL("DROP TABLE IF EXISTS reminders_stable")
+                db.execSQL(
+                    "CREATE TABLE reminders_stable (" +
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "subjectId INTEGER, title TEXT NOT NULL, type TEXT NOT NULL, " +
+                        "dueDateMillis INTEGER NOT NULL, isCompleted INTEGER NOT NULL, " +
+                        "focusMinutesLogged INTEGER NOT NULL DEFAULT 0, " +
+                        "remindBeforeMinutes INTEGER NOT NULL DEFAULT 0, " +
+                        "customTypeLabel TEXT, linkedDayOfWeek INTEGER, linkedPeriodIndex INTEGER, " +
+                        "linkedShiftType INTEGER, note TEXT NOT NULL DEFAULT '', " +
+                        "FOREIGN KEY(subjectId) REFERENCES subjects(id) ON UPDATE NO ACTION ON DELETE SET NULL)"
+                )
+                db.execSQL(
+                    "INSERT INTO reminders_stable (id, subjectId, title, type, dueDateMillis, isCompleted, " +
+                        "focusMinutesLogged, remindBeforeMinutes, customTypeLabel, linkedDayOfWeek, " +
+                        "linkedPeriodIndex, linkedShiftType, note) " +
+                        "SELECT id, subjectId, title, type, dueDateMillis, isCompleted, focusMinutesLogged, " +
+                        "remindBeforeMinutes, customTypeLabel, linkedDayOfWeek, linkedPeriodIndex, linkedShiftType, note " +
+                        "FROM reminders"
+                )
+                db.execSQL("DROP TABLE reminders")
+                db.execSQL("ALTER TABLE reminders_stable RENAME TO reminders")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_reminders_subjectId ON reminders(subjectId)")
+            }
+        }
+
+        private val MIGRATION_21_22 = object : Migration(21, 22) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val columns = mutableSetOf<String>()
+                db.query("PRAGMA table_info(`daily_usage_stats`)").use { cursor ->
+                    val nameColumn = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) if (nameColumn >= 0) columns += cursor.getString(nameColumn)
+                }
+                if ("warmOpenCount" !in columns) {
+                    db.execSQL("ALTER TABLE daily_usage_stats ADD COLUMN warmOpenCount INTEGER NOT NULL DEFAULT 0")
+                }
+            }
+        }
+
+        private val MIGRATION_22_23 = object : Migration(22, 23) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val columns = mutableSetOf<String>()
+                db.query("PRAGMA table_info(`app_settings`)").use { cursor ->
+                    val nameColumn = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) if (nameColumn >= 0) columns += cursor.getString(nameColumn)
+                }
+                if ("disableNavBarAutohide" !in columns) {
+                    db.execSQL("ALTER TABLE app_settings ADD COLUMN disableNavBarAutohide INTEGER NOT NULL DEFAULT 0")
+                }
+            }
+        }
+
+        private val MIGRATION_23_24 = object : Migration(23, 24) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val columns = mutableSetOf<String>()
+                db.query("PRAGMA table_info(`app_settings`)").use { cursor ->
+                    val nameColumn = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) if (nameColumn >= 0) columns += cursor.getString(nameColumn)
+                }
+                if ("liquidGlassDistortionStrength" !in columns) {
+                    db.execSQL("ALTER TABLE app_settings ADD COLUMN liquidGlassDistortionStrength REAL NOT NULL DEFAULT 1.0")
+                }
+                if ("glassReflectionStrength" !in columns) {
+                    db.execSQL("ALTER TABLE app_settings ADD COLUMN glassReflectionStrength REAL NOT NULL DEFAULT 1.0")
+                }
+                if ("glassReflectionSensitivity" !in columns) {
+                    db.execSQL("ALTER TABLE app_settings ADD COLUMN glassReflectionSensitivity REAL NOT NULL DEFAULT 1.0")
+                }
+                if ("liquidGlassBounciness" !in columns) {
+                    db.execSQL("ALTER TABLE app_settings ADD COLUMN liquidGlassBounciness REAL NOT NULL DEFAULT 0.5")
+                }
+            }
+        }
+
         fun getDatabase(context: Context): BellTimeDatabase {
             val appContext = context.applicationContext ?: context
             return synchronized(this) {
@@ -372,8 +473,14 @@ abstract class BellTimeDatabase : RoomDatabase() {
                 BellTimeDatabase::class.java,
                 dbName
             )
-                .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20)
-                .fallbackToDestructiveMigration(true)
+                .addMigrations(
+                    MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
+                    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
+                    MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16,
+                    MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20,
+                    MIGRATION_20_21, MIGRATION_21_20, MIGRATION_21_22, MIGRATION_22_23,
+                    MIGRATION_23_24
+                )
                 .build()
         }
 

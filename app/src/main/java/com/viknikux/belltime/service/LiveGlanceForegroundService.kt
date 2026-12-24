@@ -13,6 +13,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.glance.appwidget.updateAll
 import com.viknikux.belltime.BellTimeApplication
 import com.viknikux.belltime.MainActivity
 import com.viknikux.belltime.R
@@ -24,18 +25,52 @@ import com.viknikux.belltime.util.QuickShiftScheduleResolver
 import com.viknikux.belltime.util.ShiftRotationEngine
 import com.viknikux.belltime.util.TimeUtils
 import com.viknikux.belltime.util.DeveloperClock
+import com.viknikux.belltime.widget.BellTimeWidget
+import com.viknikux.belltime.widget.WidgetSyncGuard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class LiveGlanceForegroundService : Service() {
 
     private val serviceScope = CoroutineScope(Dispatchers.IO + Job())
+    private val notificationLock = Any()
+    private var notificationFrame: ClassNotificationFrame? = null
+    private var lastNotification: Notification? = null
 
     override fun onCreate() {
         super.onCreate()
+        serviceScope.launch {
+            while (isActive) {
+                delay(1_000L)
+                var needsRefresh = false
+                val now = System.currentTimeMillis()
+                synchronized(notificationLock) {
+                    val frame = notificationFrame
+                    if (frame == null) {
+                        if (WidgetSyncGuard.missedBoundary(this@LiveGlanceForegroundService, now)) {
+                            needsRefresh = true
+                        }
+                    } else if (now >= frame.endAtMillis) {
+                        notificationFrame = null
+                        needsRefresh = true
+                    } else {
+                        if (WidgetSyncGuard.missedBoundary(this@LiveGlanceForegroundService, now)) {
+                            needsRefresh = true
+                        }
+                        val notification = buildNotification(frame.stateAt(now), frame.endAtMillis)
+                        lastNotification = notification
+                        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                            .notify(NOTIFICATION_ID, notification)
+                    }
+                }
+                if (needsRefresh) updateForegroundState()
+            }
+        }
         try {
             createNotificationChannel()
         } catch (e: Exception) {
@@ -46,12 +81,17 @@ class LiveGlanceForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // CRITICAL FIX: Call startForeground IMMEDIATELY on the very first line of onStartCommand(), before any database lookup, coroutine, or profile check.
-        val initialNotification = buildInitialNotification()
-        promoteToForeground(initialNotification)
+        // Call startForeground immediately on the first line before any database work.
+        val initialNotification = synchronized(notificationLock) { lastNotification } ?: buildInitialNotification()
+        if (!promoteToForeground(initialNotification)) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
 
         updateForegroundState()
-        return START_STICKY
+        // Use START_NOT_STICKY so Android/Samsung does not resurrect the service in standby
+        // during off-hours. GlanceUpdateReceiver explicitly starts it during active school hours.
+        return START_NOT_STICKY
     }
 
     private fun buildInitialNotification(): Notification {
@@ -63,15 +103,17 @@ class LiveGlanceForegroundService : Service() {
         return buildNotification(PeriodState.NoScheduleConfigured)
     }
 
-    private fun promoteToForeground(notification: Notification) {
-        try {
+    private fun promoteToForeground(notification: Notification): Boolean {
+        return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
+            true
         } catch (e: Exception) {
             e.printStackTrace()
+            false
         }
     }
 
@@ -129,10 +171,18 @@ class LiveGlanceForegroundService : Service() {
                 }
 
                 if (isSchoolActive) {
-                    val updatedNotification = buildNotification(periodState)
-                    val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                    notificationManager.notify(NOTIFICATION_ID, updatedNotification)
+                    synchronized(notificationLock) {
+                        val frame = ClassNotificationFrame.from(periodState, System.currentTimeMillis())
+                        notificationFrame = frame
+                        val updatedNotification = buildNotification(periodState, frame?.endAtMillis)
+                        lastNotification = updatedNotification
+                        val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                        notificationManager.notify(NOTIFICATION_ID, updatedNotification)
+                    }
+                    syncWidgets()
                 } else {
+                    synchronized(notificationLock) { notificationFrame = null; lastNotification = null }
+                    syncWidgets()
                     // Off-hours: clean stop after startForeground was already executed
                     try {
                         stopForegroundCompat(remove = true)
@@ -143,6 +193,9 @@ class LiveGlanceForegroundService : Service() {
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
+                if (WidgetSyncGuard.missedBoundary(this@LiveGlanceForegroundService, System.currentTimeMillis())) {
+                    WidgetSyncGuard.hideAndNotify(this@LiveGlanceForegroundService)
+                }
                 try {
                     stopForegroundCompat(remove = true)
                 } catch (stEx: Exception) {
@@ -150,6 +203,16 @@ class LiveGlanceForegroundService : Service() {
                 }
                 stopSelf()
             }
+        }
+    }
+
+    private suspend fun syncWidgets() {
+        try {
+            BellTimeWidget().updateAll(this@LiveGlanceForegroundService)
+            WidgetSyncGuard.recovered(this@LiveGlanceForegroundService)
+        } catch (t: Throwable) {
+            t.printStackTrace()
+            WidgetSyncGuard.hideAndNotify(this@LiveGlanceForegroundService)
         }
     }
 
@@ -164,7 +227,7 @@ class LiveGlanceForegroundService : Service() {
         }
     }
 
-    private fun buildNotification(periodState: PeriodState): Notification {
+    private fun buildNotification(periodState: PeriodState, endAtMillis: Long? = null): Notification {
         val openAppIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -179,9 +242,7 @@ class LiveGlanceForegroundService : Service() {
             is PeriodState.InClass -> {
                 val subjectName = periodState.subject?.name ?: "Current Period"
                 val totalSecs = (periodState.remainingMinutes * 60 + periodState.remainingSeconds).coerceAtLeast(0)
-                val mins = totalSecs / 60
-                val secs = totalSecs % 60
-                val t = "${mins}m ${secs}s left • $subjectName"
+                val t = ClassNotificationFrame.title(totalSecs, subjectName)
 
                 val nextSub = periodState.nextSubjectName
                 val nextLoc = periodState.nextClassroom
@@ -194,9 +255,7 @@ class LiveGlanceForegroundService : Service() {
             }
             is PeriodState.InBreak -> {
                 val totalSecs = (periodState.remainingMinutes * 60 + periodState.remainingSeconds).coerceAtLeast(0)
-                val mins = totalSecs / 60
-                val secs = totalSecs % 60
-                val t = "${mins}m ${secs}s left • Break"
+                val t = ClassNotificationFrame.title(totalSecs, "Break")
                 val nextSub = periodState.nextSubjectName
                 val nextLoc = periodState.nextClassroom
                 val nextText = if (nextSub != null) {
@@ -211,18 +270,17 @@ class LiveGlanceForegroundService : Service() {
 
         val safeRemainingSeconds = remainingSeconds.coerceAtLeast(0)
         val progressValue = (progress.coerceIn(0f, 1f) * 1000).toInt()
-        val endTimeMillis = System.currentTimeMillis() + safeRemainingSeconds * 1000L
+        val endTimeMillis = endAtMillis ?: (System.currentTimeMillis() + safeRemainingSeconds * 1000L)
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.belltime_logo)
             .setContentTitle(title)
             .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setWhen(endTimeMillis)
-            .setUsesChronometer(safeRemainingSeconds > 0)
-            .also { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) it.setChronometerCountDown(true) }
+            .setShowWhen(safeRemainingSeconds > 0)
+            .setUsesChronometer(false)
             .setProgress(1000, progressValue, false)
             .setOngoing(true)
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOnlyAlertOnce(true)

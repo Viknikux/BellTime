@@ -1,9 +1,18 @@
 package com.viknikux.belltime.ui.settings
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
+import androidx.glance.appwidget.updateAll
+import com.viknikux.belltime.widget.BellTimeWidget
+import com.viknikux.belltime.widget.BellTimeWidgetReceiver
+import com.viknikux.belltime.widget.FocusTimerWidget
+import com.viknikux.belltime.widget.FocusTimerWidgetReceiver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,6 +34,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -71,6 +81,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import com.viknikux.belltime.util.TimeUtils
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -94,6 +105,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.viknikux.belltime.data.entity.PeriodConfig
 import com.viknikux.belltime.data.entity.ScheduleProfile
 import com.viknikux.belltime.util.DeveloperClock
 import com.viknikux.belltime.receiver.GlanceUpdateReceiver
@@ -251,7 +263,8 @@ fun SettingsScreen(
     }
 
     Scaffold(
-                modifier = modifier
+        modifier = modifier,
+        contentWindowInsets = if (singlePageMode) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets
     ) { innerPadding ->
         BackHandler(enabled = selectedSettingsPage != null, onBack = navigateBack)
         AnimatedContent(
@@ -280,7 +293,7 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 16.dp),
+                .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = com.viknikux.belltime.ui.navigation.LocalBottomNavScrollPadding.current),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             if (page == null) {
@@ -455,6 +468,16 @@ fun SettingsScreen(
             }
 
             if (page == "BELL_SCHEDULE_AND_DAYS") {
+                if (state.periodConfigs.isEmpty()) {
+                    BellScheduleGeneratorCard(
+                        selectedShift = state.selectedMasterShift,
+                        onShiftChanged = viewModel::setSelectedMasterShift,
+                        onConfirmSave = { shiftType, configs ->
+                            viewModel.replacePeriodConfigsForShift(shiftType, configs)
+                        }
+                    )
+                }
+
                 // Master Bell Schedule Card (Shift 1 & Shift 2)
                 Card(
                     shape = RoundedCornerShape(20.dp),
@@ -816,7 +839,8 @@ fun SettingsScreen(
                             "SYSTEM" to "System",
                             "LIGHT" to "Light",
                             "DARK" to "Dark",
-                            "OLED" to "OLED Black",
+                            "OLED" to "OLED",
+                            "OLED_PLUS" to "OLED+",
                             "TIME_CYCLE" to "Time Cycle"
                         )
 
@@ -931,8 +955,31 @@ fun SettingsScreen(
 
                         OutlinedButton(
                             onClick = {
-                                GlanceUpdateReceiver.enqueueUpdate(context)
-                                Toast.makeText(context, "Refreshing BellTime widget…", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Syncing BellTime widgets…", Toast.LENGTH_SHORT).show()
+                                scope.launch(Dispatchers.IO) {
+                                    runCatching { BellTimeWidget().updateAll(context) }
+                                    runCatching { FocusTimerWidget.refresh(context) }
+                                    runCatching { GlanceUpdateReceiver.scheduleNextAlarm(context) }
+                                    runCatching { GlanceUpdateReceiver.enqueueUpdate(context) }
+                                    val manager = AppWidgetManager.getInstance(context)
+                                    listOf(
+                                        BellTimeWidgetReceiver::class.java,
+                                        FocusTimerWidgetReceiver::class.java
+                                    ).forEach { receiverClass ->
+                                        val component = ComponentName(context, receiverClass)
+                                        val ids = manager.getAppWidgetIds(component)
+                                        if (ids.isNotEmpty()) {
+                                            val updateIntent = Intent(context, receiverClass).apply {
+                                                action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
+                                                putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+                                            }
+                                            context.sendBroadcast(updateIntent)
+                                        }
+                                    }
+                                    withContext(Dispatchers.Main) {
+                                        Toast.makeText(context, "Widgets fully synced.", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -986,30 +1033,6 @@ fun SettingsScreen(
                                 }
                             ) { Text("Apply") }
                         }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Background Opacity",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Text(
-                                text = "${(state.opacityWidget * 100).toInt()}%",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-
-                        Slider(
-                            value = state.opacityWidget,
-                            onValueChange = { viewModel.setOpacityWidget(it, persist = false) },
-                            onValueChangeFinished = viewModel::persistSettings,
-                            valueRange = 0.2f..1.0f
-                        )
 
                         Text(
                             text = "Off-Hours Display Mode",

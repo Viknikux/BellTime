@@ -103,10 +103,16 @@ class BellTimeApplication : Application() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val nightMode = when (mode) {
                 "LIGHT" -> UiModeManager.MODE_NIGHT_NO
-                "DARK", "OLED" -> UiModeManager.MODE_NIGHT_YES
-                else -> UiModeManager.MODE_NIGHT_AUTO
+                "DARK", "OLED", "OLED_PLUS" -> UiModeManager.MODE_NIGHT_YES
+                else -> return
             }
-            getSystemService(UiModeManager::class.java)?.setApplicationNightMode(nightMode)
+            val uiModeManager = getSystemService(UiModeManager::class.java) ?: return
+            val currentMask = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+            val alreadyMatches = (nightMode == UiModeManager.MODE_NIGHT_NO && currentMask == android.content.res.Configuration.UI_MODE_NIGHT_NO) ||
+                (nightMode == UiModeManager.MODE_NIGHT_YES && currentMask == android.content.res.Configuration.UI_MODE_NIGHT_YES)
+            if (!alreadyMatches) {
+                uiModeManager.setApplicationNightMode(nightMode)
+            }
         }
     }
 

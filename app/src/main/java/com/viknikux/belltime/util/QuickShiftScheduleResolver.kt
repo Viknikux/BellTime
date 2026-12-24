@@ -41,8 +41,9 @@ object QuickShiftScheduleResolver {
             val subjectsArray = root.optJSONArray("subjects") ?: JSONArray()
             for (index in 0 until subjectsArray.length()) {
                 val subjectJson = subjectsArray.optJSONObject(index) ?: continue
+                val parsedSubjectId = subjectJson.optString("id").toLongOrNull() ?: (index + 1).toLong()
                 val subject = Subject(
-                    id = (index + 1).toLong(),
+                    id = parsedSubjectId,
                     name = subjectJson.optString("name", "Subject ${index + 1}"),
                     colorHex = subjectJson.optString("colorHex", "#3F51B5"),
                     classroom = subjectJson.optString("classroom", ""),

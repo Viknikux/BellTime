@@ -70,7 +70,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import com.viknikux.belltime.ui.navigation.liquid.LiquidGlassSupport
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.AnnotatedString
@@ -168,14 +173,14 @@ private fun getRouteIndex(key: Any?): Int {
         is DashboardRoute -> 0
         is TimetableRoute -> 1
         is QuickShiftRoute -> 2
-        is ShiftRotationRoute -> 3
+        is StudyRoute -> 3
+        is FocusTimerRoute -> 3
         is SettingsRoute -> 4
         is NavigationBarSettingsRoute -> 40
-        is AcademicSettingsRoute -> 43
         is AboutRoute -> 41
         is DeveloperModeRoute -> 42
-        is FocusTimerRoute -> 5
-        is StudyRoute -> 5
+        is AcademicSettingsRoute -> 43
+        is ShiftRotationRoute -> 44
         is OnboardingRoute -> 6
         is BackupImportRoute -> 7
         else -> 0
@@ -238,9 +243,14 @@ fun BellTimeNavHost(
     val navBarHeightPx = with(density) { 100.dp.toPx() }
     val isDocked = settingsState.navigationBarMode == "DOCKED"
     val disableAnimations = settingsState.disableAnimations
+    val disableNavBarAutohide = settingsState.disableNavBarAutohide
     // Blur is only attached to the bar when selected. Enable the legacy renderer too so the
     // explicit blur option remains a real backdrop blur on older supported Android versions.
     val hazeState = rememberHazeState(blurEnabled = true)
+    val useLiquidBackdropLayer = !isDocked &&
+        settingsState.navigationBarAppearance.equals("LIQUID_GLASS", ignoreCase = true) &&
+        LiquidGlassSupport.isRuntimeShaderSupported
+    val backdropLayer: GraphicsLayer? = if (useLiquidBackdropLayer) rememberGraphicsLayer() else null
     val dockContentClearance = if (isDocked && currentKey !is OnboardingRoute) {
         with(density) { DOCKED_NAV_BAR_HEIGHT_DP.dp + WindowInsets.navigationBars.getBottom(this).toDp() }
     } else {
@@ -250,15 +260,15 @@ fun BellTimeNavHost(
     var scrollDistancePx by remember { mutableFloatStateOf(0f) }
     var scrollDirection by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(currentKey, isDocked) {
+    LaunchedEffect(currentKey, isDocked, disableNavBarAutohide) {
         // Start each destination with the floating bar fully visible, including on back navigation.
         navBarOffset = 0f
     }
 
-    val nestedScrollConnection = remember(isDocked, navBarHeightPx, disableAnimations) {
+    val nestedScrollConnection = remember(isDocked, navBarHeightPx, disableAnimations, disableNavBarAutohide) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (isDocked) {
+                if (isDocked || disableNavBarAutohide) {
                     navBarOffset = 0f
                     scrollDistancePx = 0f
                     return Offset.Zero
@@ -284,7 +294,7 @@ fun BellTimeNavHost(
     }
 
     val animatedNavBarOffset by animateFloatAsState(
-        targetValue = if (isDocked) 0f else navBarOffset,
+        targetValue = if (isDocked || disableNavBarAutohide) 0f else navBarOffset,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioLowBouncy,
             stiffness = Spring.StiffnessMediumLow
@@ -292,7 +302,7 @@ fun BellTimeNavHost(
         label = "navBarOffset"
     )
     val navBarDisplayOffset = if (appSettings?.disableAnimations == true) {
-        if (isDocked) 0f else navBarOffset
+        if (isDocked || disableNavBarAutohide) 0f else navBarOffset
     } else {
         animatedNavBarOffset
     }
@@ -305,6 +315,9 @@ fun BellTimeNavHost(
             .nestedScroll(nestedScrollConnection)
     ) {
         // NavDisplay renders edge-to-edge behind and beneath the floating pill with directional sliding transitions
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalBottomNavScrollPadding provides if (isDocked || disableNavBarAutohide) 120.dp else 24.dp
+        ) {
         NavDisplay(
             backStack = backStack,
             onBack = {
@@ -389,7 +402,11 @@ fun BellTimeNavHost(
                             onMovePeriodDown = quickShiftViewModel::movePeriodDown,
                             onRemovePeriod = quickShiftViewModel::removePeriod,
                             onAddTempPeriod = quickShiftViewModel::addTempPeriodForToday,
+                            onUpdatePeriodClassroom = quickShiftViewModel::updatePeriodClassroom,
                             onResetQuickShift = quickShiftViewModel::resetTodayQuickShift,
+                            onSelectDate = quickShiftViewModel::selectDate,
+                            onResetToToday = quickShiftViewModel::resetToToday,
+                            onDeleteScheduled = quickShiftViewModel::deleteScheduledQuickShift,
                             onNavigateBack = { backStack.removeLastOrNull() }
                         )
                     }
@@ -487,6 +504,7 @@ fun BellTimeNavHost(
                                     onSlotShiftTypeChanged = onboardingViewModel::updateNewSlotShiftType,
                                     onAddSlot = onboardingViewModel::addScheduleSlotManual,
                                     onDeleteSlot = onboardingViewModel::deleteScheduleSlotManual,
+                                    onNavigateBack = exitOnboarding,
                                     embedded = true,
                                     fixedTab = 0,
                                     showBackupImportButton = false,
@@ -611,7 +629,8 @@ fun BellTimeNavHost(
                     is StudyRoute -> NavEntry(key) {
                         StudyScreen(
                             initialReminderId = key.initialReminderId,
-                            onStartReminderFocus = { reminderId -> backStack.add(FocusTimerRoute(reminderId)) }
+                            onStartReminderFocus = { reminderId -> backStack.add(FocusTimerRoute(reminderId)) },
+                            onSectionChanged = { navBarOffset = 0f }
                         )
                     }
 
@@ -633,9 +652,20 @@ fun BellTimeNavHost(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(bottom = dockContentClearance)
+                .then(
+                    if (backdropLayer != null) {
+                        Modifier.drawWithContent {
+                            backdropLayer.record {
+                                this@drawWithContent.drawContent()
+                            }
+                            drawLayer(backdropLayer)
+                        }
+                    } else Modifier
+                )
                 .hazeSource(hazeState)
                 .background(MaterialTheme.colorScheme.background)
         )
+        }
 
         // Floating pill navigation bar
         if (currentKey !is OnboardingRoute) {
@@ -671,6 +701,11 @@ fun BellTimeNavHost(
                 isNavBarHighlighterBlurEnabled = settingsState.isNavBarHighlighterBlurEnabled,
                 blurRadius = settingsState.blurRadius,
                 hazeState = hazeState,
+                backdropLayer = backdropLayer,
+                liquidGlassDistortionStrength = settingsState.liquidGlassDistortionStrength,
+                glassReflectionStrength = settingsState.glassReflectionStrength,
+                glassReflectionSensitivity = settingsState.glassReflectionSensitivity,
+                liquidGlassBounciness = settingsState.liquidGlassBounciness,
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
         }

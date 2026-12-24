@@ -2,6 +2,8 @@ package com.viknikux.belltime.ui.navigation
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -12,6 +14,16 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import com.viknikux.belltime.ui.navigation.liquid.InnerShadow
+import com.viknikux.belltime.ui.navigation.liquid.LiquidGlassConfig
+import com.viknikux.belltime.ui.navigation.liquid.dualGyroGlassRim
+import com.viknikux.belltime.ui.navigation.liquid.innerShadow
+import com.viknikux.belltime.ui.navigation.liquid.liquidGlassLensEffect
+import com.viknikux.belltime.ui.navigation.liquid.liquidTouchGlow
+import com.viknikux.belltime.ui.navigation.liquid.rememberGyroTiltState
+import kotlin.math.PI
+import kotlin.math.sign
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -68,17 +80,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import com.viknikux.belltime.ui.navigation.liquid.LiquidGlassSupport
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
@@ -109,6 +129,8 @@ import kotlin.math.sqrt
 import kotlin.math.roundToInt
 
 internal const val DOCKED_NAV_BAR_HEIGHT_DP = 76
+
+val LocalBottomNavScrollPadding = androidx.compose.runtime.compositionLocalOf { 24.dp }
 
 data class BottomNavItem(
     val route: NavKey,
@@ -198,12 +220,16 @@ private fun parseHexColor(hex: String): Color {
 }
 
 private fun performCustomHaptic(context: Context, haptic: HapticFeedback, strength: String) {
+    // Match QuickShift slider's crisp subtle tick directly for the LIGHT preset.
+    if (strength.equals("LIGHT", ignoreCase = true)) {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        return
+    }
     try {
         val vibrator = context.getSystemService(Vibrator::class.java)
         if (vibrator != null && vibrator.hasVibrator()) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val (duration, amplitude) = when (strength.uppercase()) {
-                    "LIGHT" -> 10L to 60
                     "HEAVY" -> 35L to 255
                     else -> 20L to 140
                 }
@@ -338,16 +364,27 @@ private fun Modifier.thenIfBackdropBlur(
     shape: Shape = CircleShape
 ): Modifier {
     val app = appearance.uppercase()
-    if (app != "BLUR" && app != "GLASSMORPHISM") return this
+    if (app != "BLUR" && app != "GLASSMORPHISM" && app != "LIQUID_GLASS") return this
     val state = hazeState ?: return background(surfaceColor.copy(alpha = 0.88f), shape)
+    val effectiveBlur = if (app == "LIQUID_GLASS") minOf(blurRadiusDp, 10.dp) else blurRadiusDp
+    val bgAlpha = when (app) {
+        "LIQUID_GLASS" -> 0.18f
+        "GLASSMORPHISM" -> 0.22f
+        else -> 0.34f
+    }
+    val tintAlpha = when (app) {
+        "LIQUID_GLASS" -> 0.08f
+        "GLASSMORPHISM" -> 0.12f
+        else -> 0.18f
+    }
     return this
         .clip(shape)
         .hazeEffect(
             state = state,
             style = HazeStyle(
-                blurRadius = blurRadiusDp,
-                backgroundColor = surfaceColor.copy(alpha = if (app == "GLASSMORPHISM") 0.22f else 0.34f),
-                tint = HazeTint(surfaceColor.copy(alpha = if (app == "GLASSMORPHISM") 0.12f else 0.18f))
+                blurRadius = effectiveBlur,
+                backgroundColor = surfaceColor.copy(alpha = bgAlpha),
+                tint = HazeTint(surfaceColor.copy(alpha = tintAlpha))
             )
         )
 }
@@ -361,7 +398,7 @@ fun FloatingPillNavigationBar(
     isDocked: Boolean = false,
     isQuickShiftActive: Boolean = false,
     disableAnimations: Boolean = false,
-    appearance: String = "TRANSPARENT",
+    appearance: String = "GLASSMORPHISM",
     hapticsEnabled: Boolean = true,
     hapticStrength: String = "MEDIUM",
     pillOpacity: Float = 0.85f,
@@ -373,6 +410,11 @@ fun FloatingPillNavigationBar(
     isNavBarHighlighterBlurEnabled: Boolean = false,
     blurRadius: Float = 24.0f,
     hazeState: HazeState? = null,
+    backdropLayer: GraphicsLayer? = null,
+    liquidGlassDistortionStrength: Float = 1.0f,
+    glassReflectionStrength: Float = 1.0f,
+    glassReflectionSensitivity: Float = 1.0f,
+    liquidGlassBounciness: Float = 0.5f,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -407,13 +449,31 @@ fun FloatingPillNavigationBar(
     val safePillOpacity = pillOpacity.takeIf(Float::isFinite)?.coerceIn(0.1f, 1f) ?: 0.85f
     val safeHighlighterOpacity = navBarHighlighterOpacity.takeIf(Float::isFinite)?.coerceIn(0.1f, 1f) ?: 0.85f
     val safeBlurRadius = blurRadius.takeIf(Float::isFinite)?.coerceIn(4f, 48f) ?: 24f
-    val effectiveAppearance = if (isDocked && appearance.equals("GLASSMORPHISM", ignoreCase = true)) {
+    val safeDistortion = liquidGlassDistortionStrength.takeIf(Float::isFinite)?.coerceIn(0f, 2f) ?: 1f
+    val safeReflectionStrength = glassReflectionStrength.takeIf(Float::isFinite)?.coerceIn(0f, 2f) ?: 1f
+    val safeReflectionSensitivity = glassReflectionSensitivity.takeIf(Float::isFinite)?.coerceIn(0.2f, 2.5f) ?: 1f
+    val safeBounciness = liquidGlassBounciness.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 0.5f
+    val liquidGlassConfig = LiquidGlassConfig.Default.copy(
+        edgeDistortionStrengthDp = 18f * safeDistortion,
+        refractionBandDp = 18f * safeDistortion.coerceAtLeast(0.15f),
+        maxSampleOffsetDp = 10f * safeDistortion,
+        primaryHighlightIntensity = (0.38f * safeReflectionStrength).coerceIn(0f, 0.90f),
+        secondaryHighlightIntensity = (0.16f * safeReflectionStrength).coerceIn(0f, 0.50f),
+        gyroDamping = (0.16f * safeReflectionSensitivity).coerceIn(0.04f, 0.5f),
+        gyroDeadzoneRad = (0.10f / safeReflectionSensitivity).coerceIn(0.02f, 0.25f)
+    )
+    val effectiveAppearance = if (isDocked && appearance.uppercase() in setOf("GLASSMORPHISM", "LIQUID_GLASS")) {
         "BLUR"
     } else {
         appearance.uppercase()
     }
     val glassmorphismActive = effectiveAppearance == "GLASSMORPHISM"
-    val gyroHighlightPhase = rememberGyroHighlightPhase(glassmorphismActive)
+    val liquidGlassActive = effectiveAppearance == "LIQUID_GLASS"
+    val isGlassStyle = glassmorphismActive || liquidGlassActive
+    val gyroTilt by rememberGyroTiltState(
+        enabled = isGlassStyle && !disableAnimations,
+        config = liquidGlassConfig
+    )
 
     val smartBottomPadding = when {
         imeBottomPx > 0 -> imeBottomDp + 12.dp
@@ -427,43 +487,39 @@ fun FloatingPillNavigationBar(
         val dockShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
         val dockSelectionColor = (customHighlighter ?: MaterialTheme.colorScheme.primaryContainer)
             .copy(alpha = safeHighlighterOpacity)
-        val dockSurfaceColor = when (effectiveAppearance) {
-            "OPAQUE" -> baseSurface
-            "BLUR" -> Color.Transparent
-            "GLASSMORPHISM" -> baseSurface.copy(alpha = 0.35f)
-            "CUSTOM" -> baseSurface.copy(alpha = safePillOpacity)
+        val dockBottomPadding = if (imeBottomPx > 0) imeBottomDp else navBarBottomDp
+        val isDockedBlur = effectiveAppearance == "BLUR"
+        val isDockedOpaque = effectiveAppearance == "OPAQUE"
+        val dockSurfaceColor = when {
+            isDockedOpaque -> baseSurface
+            isDockedBlur -> baseSurface.copy(alpha = (safePillOpacity * 0.45f).coerceIn(0.1f, 0.7f))
             else -> baseSurface.copy(alpha = safePillOpacity) // TRANSPARENT
         }
-        val dockBottomPadding = if (imeBottomPx > 0) imeBottomDp else navBarBottomDp
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .background(if (effectiveAppearance == "BLUR") Color.Transparent else dockSurfaceColor)
-                .padding(bottom = dockBottomPadding),
+                .background(Color.Transparent),
             contentAlignment = Alignment.BottomCenter
         ) {
-            Surface(
-                shape = dockShape,
-                color = if (effectiveAppearance == "BLUR") Color.Transparent else dockSurfaceColor,
-                tonalElevation = 0.dp,
-                shadowElevation = 0.dp,
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .thenIfBackdropBlur(effectiveAppearance, hazeState, baseSurface, safeBlurRadius.dp, dockShape)
+                    .clip(dockShape)
                     .then(
-                        if (effectiveAppearance == "GLASSMORPHISM") {
-                            Modifier.border(
-                                width = 1.2.dp,
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.White.copy(alpha = 0.50f),
-                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.15f)
-                                    )
-                                ),
-                                shape = dockShape
+                        if (isDockedBlur && hazeState != null) {
+                            Modifier.hazeEffect(
+                                state = hazeState,
+                                style = HazeStyle(
+                                    blurRadius = safeBlurRadius.dp,
+                                    backgroundColor = dockSurfaceColor,
+                                    tint = HazeTint(baseSurface.copy(alpha = 0.16f))
+                                )
                             )
-                        } else Modifier
+                        } else {
+                            Modifier.background(dockSurfaceColor, dockShape)
+                        }
                     )
+                    .padding(bottom = dockBottomPadding)
             ) {
                 Row(
                     modifier = Modifier
@@ -588,18 +644,24 @@ fun FloatingPillNavigationBar(
         var isGrabbed by remember { mutableStateOf(false) }
         var previewIndex by remember { mutableIntStateOf(currentIndex) }
         var dragLeft by remember { mutableFloatStateOf(0f) }
-        var dragWidth by remember { mutableFloatStateOf(0f) }
+        var dragPointerX by remember { mutableFloatStateOf(0f) }
+        var grabFraction by remember { mutableFloatStateOf(0.5f) }
+        val dragWidthAnim = remember { Animatable(0f) }
+        val dragWidth = dragWidthAnim.value
         // 1 = pill is fully under the finger, 0 = pill is fully driven by the layout.
         val dragBlend = remember { Animatable(0f) }
 
+        val pillDamping = lerp(0.95f, 0.35f, safeBounciness)
+        val grabDamping = lerp(0.92f, 0.32f, safeBounciness)
+
         val animatedGrabExtraH by animateDpAsState(
             targetValue = if (isGrabbed) 6.dp else 0.dp,
-            animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+            animationSpec = spring(dampingRatio = grabDamping, stiffness = Spring.StiffnessMedium),
             label = "pillGrabExtraH"
         )
         val animatedGrabExtraV by animateDpAsState(
             targetValue = if (isGrabbed) 10.dp else 0.dp, // 6dp inset + 4dp beyond the dock edge
-            animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+            animationSpec = spring(dampingRatio = grabDamping, stiffness = Spring.StiffnessMedium),
             label = "pillGrabExtraV"
         )
         val animatedPillShadow by animateDpAsState(
@@ -610,6 +672,41 @@ fun FloatingPillNavigationBar(
         val grabExtraH = if (disableAnimations) if (isGrabbed) 6.dp else 0.dp else animatedGrabExtraH
         val grabExtraV = if (disableAnimations) if (isGrabbed) 10.dp else 0.dp else animatedGrabExtraV
         val pillShadow = if (disableAnimations) if (isGrabbed) 12.dp else 3.dp else animatedPillShadow
+
+        // ── Liquid Glass spring physics (velocity squash/stretch + rubber-band panel shift) ──
+        val liquidPressProgress = remember { Animatable(0f) }
+        val liquidVelocity = remember { Animatable(0f) }
+        val liquidPanelRawOffset = remember { Animatable(0f) }
+        val liquidRubberBandPx = with(density) { 4.dp.toPx() }
+        val touchGlowProgress = remember { Animatable(0f) }
+        var touchGlowCenter by remember { mutableStateOf(Offset.Zero) }
+        val liquidScaleX by animateFloatAsState(
+            targetValue = if (liquidGlassActive && isGrabbed) 1.08f else 1f,
+            animationSpec = spring(dampingRatio = pillDamping, stiffness = 250f),
+            label = "liquidScaleX"
+        )
+        val liquidScaleY by animateFloatAsState(
+            targetValue = if (liquidGlassActive && isGrabbed) 1.08f else 1f,
+            animationSpec = spring(dampingRatio = pillDamping, stiffness = 250f),
+            label = "liquidScaleY"
+        )
+        LaunchedEffect(isGrabbed, liquidGlassActive, disableAnimations) {
+            if (!liquidGlassActive) return@LaunchedEffect
+            val target = if (isGrabbed) 1f else 0f
+            if (disableAnimations) {
+                liquidPressProgress.snapTo(target)
+                touchGlowProgress.snapTo(target)
+            } else if (isGrabbed) {
+                launch { liquidPressProgress.animateTo(target, spring(1f, 1000f, 0.001f)) }
+                launch { touchGlowProgress.animateTo(target, spring(0.5f, 300f, 0.001f)) }
+            } else {
+                // Masked release transition: cross-fade material over 220ms ease-out
+                // so the clear drag glass dissolves smoothly into frosted glass while
+                // the geometry springs back instead of popping on a single frame.
+                launch { liquidPressProgress.animateTo(target, tween(durationMillis = 220, easing = FastOutSlowInEasing)) }
+                launch { touchGlowProgress.animateTo(target, tween(durationMillis = 200, easing = EaseOut)) }
+            }
+        }
 
         val textMeasurer = rememberTextMeasurer()
         val labelStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
@@ -637,41 +734,145 @@ fun FloatingPillNavigationBar(
         val floatingSurfaceColor = when (effectiveAppearance) {
             "OPAQUE" -> baseSurface
             "BLUR" -> Color.Transparent
-            "GLASSMORPHISM" -> baseSurface.copy(alpha = 0.35f)
+            "GLASSMORPHISM" -> baseSurface.copy(alpha = liquidGlassConfig.barTintOpacity + 0.06f)
+            "LIQUID_GLASS" -> baseSurface.copy(alpha = liquidGlassConfig.barTintOpacity)
             "CUSTOM" -> baseSurface.copy(alpha = safePillOpacity)
             else -> baseSurface.copy(alpha = safePillOpacity) // TRANSPARENT
         }
+
+        val liquidPanelShiftPx = if (liquidGlassActive && !disableAnimations) {
+            val fraction = (liquidPanelRawOffset.value / 320f).coerceIn(-1f, 1f)
+            liquidRubberBandPx * fraction.sign * EaseOut.transform(abs(fraction))
+        } else 0f
+
+        var dockRootOffset by remember { mutableStateOf(Offset.Zero) }
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(outerHeight)
+                .onGloballyPositioned { coords -> dockRootOffset = coords.positionInRoot() }
+                .graphicsLayer {
+                    translationX = liquidPanelShiftPx
+                }
         ) {
-            // Dock background
-            Surface(
-                shape = containerShape,
-                color = floatingSurfaceColor,
-                tonalElevation = 6.dp,
-                shadowElevation = 10.dp,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .thenIfBackdropBlur(effectiveAppearance, hazeState, baseSurface, safeBlurRadius.dp, containerShape)
-                    .then(
-                        if (effectiveAppearance == "GLASSMORPHISM") {
-                            Modifier.gyroGlassHighlight(
-                                shape = containerShape,
-                                phase = gyroHighlightPhase,
-                                accent = MaterialTheme.colorScheme.primary
-                            )
-                        } else {
-                            Modifier.border(
-                                width = 1.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                                shape = containerShape
-                            )
+            // Dock background: when Liquid Glass + backdropLayer are active, draw the real
+            // scrolling screen content translated into dock space inside the AGSL lens layer
+            // so the curved meniscus shader physically distorts pixels beneath the bar.
+            if (liquidGlassActive && backdropLayer != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            if (!disableAnimations) {
+                                val w = size.width.coerceAtLeast(1f)
+                                val s = lerp(1f, 1f + with(density) { 12.dp.toPx() } / w, liquidPressProgress.value)
+                                scaleX = s
+                                scaleY = s
+                            }
                         }
+                        .clip(containerShape)
+                        .liquidGlassLensEffect(
+                            shape = containerShape,
+                            enabled = true,
+                            blurRadiusDp = liquidGlassConfig.blurRadiusDp.dp,
+                            refractionHeightDp = liquidGlassConfig.refractionBandDp.dp,
+                            refractionAmountDp = liquidGlassConfig.edgeDistortionStrengthDp.dp,
+                            maxOffsetDp = liquidGlassConfig.maxSampleOffsetDp.dp,
+                            depthEffect = false,
+                            chromaticAberration = 0f,
+                            saturation = liquidGlassConfig.saturation
+                        )
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .drawWithContent {
+                                translate(left = -dockRootOffset.x, top = -dockRootOffset.y) {
+                                    drawLayer(backdropLayer)
+                                }
+                            }
                     )
-            ) {}
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(floatingSurfaceColor)
+                    )
+                }
+            } else {
+                Surface(
+                    shape = containerShape,
+                    color = floatingSurfaceColor,
+                    tonalElevation = if (isGlassStyle) 2.dp else 6.dp,
+                    shadowElevation = 10.dp,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            if (liquidGlassActive && !disableAnimations) {
+                                val w = size.width.coerceAtLeast(1f)
+                                val s = lerp(1f, 1f + with(density) { 12.dp.toPx() } / w, liquidPressProgress.value)
+                                scaleX = s
+                                scaleY = s
+                            }
+                        }
+                        .thenIfBackdropBlur(effectiveAppearance, hazeState, baseSurface, safeBlurRadius.dp, containerShape)
+                        .liquidGlassLensEffect(
+                            shape = containerShape,
+                            enabled = liquidGlassActive,
+                            blurRadiusDp = liquidGlassConfig.blurRadiusDp.dp,
+                            refractionHeightDp = liquidGlassConfig.refractionBandDp.dp,
+                            refractionAmountDp = liquidGlassConfig.edgeDistortionStrengthDp.dp,
+                            maxOffsetDp = liquidGlassConfig.maxSampleOffsetDp.dp,
+                            depthEffect = false,
+                            chromaticAberration = 0f,
+                            saturation = liquidGlassConfig.saturation
+                        )
+                        .then(
+                            if (!isGlassStyle) {
+                                Modifier.border(
+                                    width = 1.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                    shape = containerShape
+                                )
+                            } else Modifier
+                        )
+                ) {}
+            }
+
+            // Render specular dual-gyro rim & touch glow in a sibling overlay outside
+            // RenderEffect clipping so it renders reliably on Android 12–17.
+            if (isGlassStyle) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            if (liquidGlassActive && !disableAnimations) {
+                                val w = size.width.coerceAtLeast(1f)
+                                val s = lerp(1f, 1f + with(density) { 12.dp.toPx() } / w, liquidPressProgress.value)
+                                scaleX = s
+                                scaleY = s
+                            }
+                        }
+                        .clip(containerShape)
+                        .then(
+                            if (liquidGlassActive) {
+                                Modifier.liquidTouchGlow(
+                                    centerProvider = { touchGlowCenter },
+                                    progressProvider = { touchGlowProgress.value }
+                                )
+                            } else Modifier
+                        )
+                        .dualGyroGlassRim(
+                            shape = containerShape,
+                            gyroTilt = gyroTilt,
+                            config = liquidGlassConfig,
+                            intensity = if (liquidGlassActive) 0.90f else 0.78f,
+                            strokeWidth = 1.1.dp,
+                            accent = MaterialTheme.colorScheme.primary,
+                            angleOffsetRad = (-PI / 4.0).toFloat()
+                        )
+                )
+            }
 
             BoxWithConstraints(
                 modifier = Modifier
@@ -694,25 +895,44 @@ fun FloatingPillNavigationBar(
                 val (layoutLeft, layoutWidth) = pillRectFor(geometry, position)
 
                 val blend = dragBlend.value
-                val displayedLeft = lerp(layoutLeft, dragLeft, blend)
+                // Keep the pill anchored under the finger while dragWidthAnim smoothly shrinks/expands
+                // to the hovered tab's natural width so long labels never block edge slots.
+                val liveDragLeft = if (isGrabbed) {
+                    (dragPointerX - grabFraction * dragWidth).coerceIn(0f, (totalPx - dragWidth).coerceAtLeast(0f))
+                } else {
+                    dragLeft
+                }
+                val displayedLeft = lerp(layoutLeft, liveDragLeft, blend)
                 val displayedWidth = lerp(layoutWidth, dragWidth, blend)
 
                 val latestGeometry by rememberUpdatedState(geometry)
+                val latestExpandedWidths by rememberUpdatedState(expandedWidths)
+                val latestMinCompact by rememberUpdatedState(minCompactPx)
                 val latestTotal by rememberUpdatedState(totalPx)
                 val latestLeft by rememberUpdatedState(displayedLeft)
                 val latestWidth by rememberUpdatedState(displayedWidth)
                 val latestCurrentKey by rememberUpdatedState(currentKey)
                 val latestOnTabSelected by rememberUpdatedState(onTabSelected)
                 val latestDisableAnimations by rememberUpdatedState(disableAnimations)
+                val latestHapticsEnabled by rememberUpdatedState(hapticsEnabled)
+                val latestHapticStrength by rememberUpdatedState(hapticStrength)
 
-                // ── Highlight pill (sibling, so it can grow beyond the dock without clipping) ──
+                // ── Highlight pill (below tabs Row so active icons & labels stay razor-sharp;
+                //    when stationary, sits cleanly on the dock's already-blurred surface with zero
+                //    raw backdrop bleed; when dragging, fades in full LIQUID_GLASS backdrop distortion) ──
+                val dragGlassAlpha = if (liquidGlassActive) liquidPressProgress.value.coerceIn(0f, 1f) else 0f
+                val usePillLens = liquidGlassActive && LiquidGlassSupport.isRuntimeShaderSupported && backdropLayer != null
+                var pillRootOffset by remember { mutableStateOf(Offset.Zero) }
                 val extraHPx = with(density) { grabExtraH.coerceAtLeast(0.dp).toPx() }
                 val extraVPx = with(density) { grabExtraV.coerceAtLeast(0.dp).toPx() }
-                Surface(
-                    shape = highlighterShape,
-                    color = highlighterColor,
-                    tonalElevation = 2.dp,
-                    shadowElevation = pillShadow,
+                val pillBaseAlpha = if (isGlassStyle) {
+                    (liquidGlassConfig.activePillTintOpacity * safeHighlighterOpacity).coerceIn(0.18f, 0.78f)
+                } else {
+                    highlighterColor.alpha
+                }
+                val pillSurfaceColor = highlighterColor.copy(alpha = pillBaseAlpha)
+
+                Box(
                     modifier = Modifier
                         .offset {
                             IntOffset(
@@ -722,20 +942,102 @@ fun FloatingPillNavigationBar(
                         }
                         .width(with(density) { (displayedWidth + extraHPx * 2).toDp() })
                         .height(innerHeight + grabExtraV.coerceAtLeast(0.dp) * 2)
-                        .thenIfBackdropBlur(
-                            if (isNavBarHighlighterBlurEnabled) "BLUR" else "TRANSPARENT",
-                            hazeState,
-                            customHighlighter ?: MaterialTheme.colorScheme.primaryContainer,
-                            safeBlurRadius.dp,
-                            highlighterShape
+                        .onGloballyPositioned { coords -> pillRootOffset = coords.positionInRoot() }
+                        .graphicsLayer {
+                            if (liquidGlassActive && !disableAnimations) {
+                                val v = (liquidVelocity.value / 10f).coerceIn(-2f, 2f)
+                                scaleX = liquidScaleX / (1f - (v * 0.75f).coerceIn(-0.2f, 0.2f))
+                                scaleY = liquidScaleY * (1f - (v * 0.25f).coerceIn(-0.2f, 0.2f))
+                            }
+                        }
+                        .clip(highlighterShape)
+                        .then(
+                            if (!usePillLens) {
+                                Modifier.thenIfBackdropBlur(
+                                    if (isNavBarHighlighterBlurEnabled || isGlassStyle) "BLUR" else "TRANSPARENT",
+                                    hazeState,
+                                    customHighlighter ?: MaterialTheme.colorScheme.primaryContainer,
+                                    if (isGlassStyle) minOf(safeBlurRadius, 12f).dp else safeBlurRadius.dp,
+                                    highlighterShape
+                                )
+                            } else Modifier
                         )
-                ) {}
+                        .liquidGlassLensEffect(
+                            shape = highlighterShape,
+                            enabled = usePillLens && dragGlassAlpha > 0.01f && safeDistortion > 0.01f,
+                            blurRadiusDp = 1.dp,
+                            refractionHeightDp = (10f * safeDistortion.coerceAtLeast(0.15f) * dragGlassAlpha).dp,
+                            refractionAmountDp = (14f * safeDistortion * dragGlassAlpha).dp,
+                            maxOffsetDp = liquidGlassConfig.maxSampleOffsetDp.dp,
+                            depthEffect = true,
+                            chromaticAberration = liquidGlassConfig.dispersionAmount * safeDistortion * dragGlassAlpha,
+                            saturation = 1.25f
+                        )
+                ) {
+                    if (usePillLens && backdropLayer != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { alpha = dragGlassAlpha }
+                                .drawWithContent {
+                                    translate(left = -pillRootOffset.x, top = -pillRootOffset.y) {
+                                        drawLayer(backdropLayer)
+                                    }
+                                }
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(pillSurfaceColor, highlighterShape)
+                    )
+                }
 
-                // ── Tabs + gesture layer ────────────────────────────────────────────────────
+                // Sibling reflection & inner-shadow overlay rendered OUTSIDE RenderEffect so
+                // the highlighter's dual gyro rim is always crisp and visible on Android 12–17.
+                if (isGlassStyle) {
+                    Box(
+                        modifier = Modifier
+                            .offset {
+                                IntOffset(
+                                    (displayedLeft - extraHPx).roundToInt(),
+                                    (-extraVPx).roundToInt()
+                                )
+                            }
+                            .width(with(density) { (displayedWidth + extraHPx * 2).toDp() })
+                            .height(innerHeight + grabExtraV.coerceAtLeast(0.dp) * 2)
+                            .graphicsLayer {
+                                if (liquidGlassActive && !disableAnimations) {
+                                    val v = (liquidVelocity.value / 10f).coerceIn(-2f, 2f)
+                                    scaleX = liquidScaleX / (1f - (v * 0.75f).coerceIn(-0.2f, 0.2f))
+                                    scaleY = liquidScaleY * (1f - (v * 0.25f).coerceIn(-0.2f, 0.2f))
+                                }
+                            }
+                            .clip(highlighterShape)
+                            .innerShadow(shape = highlighterShape) {
+                                InnerShadow(
+                                    radius = 5.dp,
+                                    color = Color.Black.copy(alpha = 0.14f),
+                                    alpha = 0.45f
+                                )
+                            }
+                            .dualGyroGlassRim(
+                                shape = highlighterShape,
+                                gyroTilt = gyroTilt,
+                                config = liquidGlassConfig,
+                                intensity = (0.72f * safeReflectionStrength).coerceIn(0f, 1f),
+                                strokeWidth = 1.0.dp,
+                                accent = Color.White,
+                                angleOffsetRad = (PI / 2.0).toFloat()
+                            )
+                    )
+                }
+
+                // ── Tabs + gesture layer (always above pill so icons & labels are razor-sharp) ──
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .pointerInput(itemCount) {
+                        .pointerInput(itemCount, liquidGlassActive) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 val hitLeft = latestLeft
@@ -743,46 +1045,104 @@ fun FloatingPillNavigationBar(
                                 if (down.position.x !in hitLeft..hitRight) return@awaitEachGesture
 
                                 // ── Grab ────────────────────────────────────────────────
+                                val startWidth = latestWidth.coerceAtLeast(1f)
                                 dragLeft = latestLeft
-                                dragWidth = latestWidth
-                                val maxLeft = { (latestTotal - dragWidth).coerceAtLeast(0f) }
-                                previewIndex = indexAt(latestGeometry, dragLeft + dragWidth / 2f)
+                                dragPointerX = down.position.x
+                                grabFraction = ((down.position.x - latestLeft) / startWidth).coerceIn(0f, 1f)
+                                touchGlowCenter = down.position
+                                val velocityTracker = VelocityTracker()
+                                previewIndex = indexAt(latestGeometry, down.position.x.coerceIn(0f, latestTotal))
                                 isGrabbed = true
-                                if (hapticsEnabled) performCustomHaptic(context, haptic, hapticStrength)
-                                scope.launch { dragBlend.snapTo(1f) }
+                                if (latestHapticsEnabled) performCustomHaptic(context, haptic, latestHapticStrength)
+                                scope.launch {
+                                    dragWidthAnim.snapTo(startWidth)
+                                    dragBlend.snapTo(1f)
+                                }
 
-                                fun moveBy(dx: Float) {
-                                    dragLeft = (dragLeft + dx).coerceIn(0f, maxLeft())
-                                    val idx = indexAt(latestGeometry, dragLeft + dragWidth / 2f)
+                                fun targetWidthFor(idx: Int): Float {
+                                    val hoveredGeom = computeTabGeometry(
+                                        position = idx.toFloat(),
+                                        total = latestTotal,
+                                        expandedWidths = latestExpandedWidths,
+                                        minCompact = latestMinCompact
+                                    )
+                                    return hoveredGeom.widths[idx]
+                                }
+
+                                fun moveBy(dx: Float, position: Offset, eventTimeMillis: Long) {
+                                    dragPointerX = position.x
+                                    val currentW = dragWidthAnim.value.coerceAtLeast(1f)
+                                    val maxL = (latestTotal - currentW).coerceAtLeast(0f)
+                                    dragLeft = (position.x - grabFraction * currentW).coerceIn(0f, maxL)
+                                    touchGlowCenter = position
+                                    if (liquidGlassActive && !latestDisableAnimations) {
+                                        velocityTracker.addPosition(eventTimeMillis, position)
+                                        val normVel = (velocityTracker.calculateVelocity().x / latestTotal.coerceAtLeast(1f))
+                                        scope.launch {
+                                            liquidVelocity.snapTo(normVel)
+                                            liquidPanelRawOffset.snapTo(liquidPanelRawOffset.value + dx)
+                                        }
+                                    }
+                                    // Hit-test the finger's X position against the bar so a wide pill
+                                    // from a long label (e.g. Timetable / QuickShift) can always slot
+                                    // into shorter edge tabs (e.g. Glance / Study).
+                                    val idx = indexAt(latestGeometry, position.x.coerceIn(0f, latestTotal))
                                     if (idx != previewIndex) {
                                         previewIndex = idx
-                                        if (hapticsEnabled) performCustomHaptic(context, haptic, hapticStrength)
+                                        if (latestHapticsEnabled) performCustomHaptic(context, haptic, latestHapticStrength)
+                                        val targetW = targetWidthFor(idx)
+                                        scope.launch {
+                                            if (latestDisableAnimations) {
+                                                dragWidthAnim.snapTo(targetW)
+                                            } else {
+                                                dragWidthAnim.animateTo(
+                                                    targetW,
+                                                    spring(dampingRatio = pillDamping, stiffness = Spring.StiffnessMedium)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
 
                                 // ── Drag ────────────────────────────────────────────────
                                 val slop = awaitHorizontalTouchSlopOrCancellation(down.id) { change, overSlop ->
                                     change.consume()
-                                    moveBy(overSlop)
+                                    moveBy(overSlop, change.position, change.uptimeMillis)
                                 }
                                 var dragFinished = false
                                 if (slop != null) {
                                     dragFinished = horizontalDrag(slop.id) { change ->
-                                        moveBy(change.positionChange().x)
+                                        moveBy(change.positionChange().x, change.position, change.uptimeMillis)
                                         change.consume()
                                     }
                                 }
 
-                                // ── Release: snap onto the tab under the pill ───────────
+                                // ── Release: snap onto the tab under the finger ─────────
                                 val settleIndex = if (slop == null || dragFinished) previewIndex else targetIndex
+                                val finalW = dragWidthAnim.value.coerceAtLeast(1f)
+                                dragLeft = (dragPointerX - grabFraction * finalW)
+                                    .coerceIn(0f, (latestTotal - finalW).coerceAtLeast(0f))
                                 isGrabbed = false
                                 targetIndex = settleIndex
                                 scope.launch {
-                                    if (latestDisableAnimations) dragBlend.snapTo(0f)
-                                    else dragBlend.animateTo(
-                                        0f,
-                                        spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
-                                    )
+                                    if (latestDisableAnimations) {
+                                        dragBlend.snapTo(0f)
+                                        liquidVelocity.snapTo(0f)
+                                        liquidPanelRawOffset.snapTo(0f)
+                                    } else {
+                                        launch {
+                                            dragBlend.animateTo(
+                                                0f,
+                                                spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
+                                            )
+                                        }
+                                        launch {
+                                            liquidVelocity.animateTo(0f, spring(0.5f, 300f, 0.01f))
+                                        }
+                                        launch {
+                                            liquidPanelRawOffset.animateTo(0f, spring(1f, 300f, 0.5f))
+                                        }
+                                    }
                                 }
                                 val item = bottomNavItems[settleIndex]
                                 if (!isNavItemSelected(item, latestCurrentKey)) {

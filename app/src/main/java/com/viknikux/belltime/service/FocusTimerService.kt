@@ -42,6 +42,7 @@ class FocusTimerService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val commands = Channel<ServiceCommand>(Channel.UNLIMITED)
     private var commandLoopJob: Job? = null
+    private var lastWidgetRefreshMillis = 0L
     private data class ServiceCommand(val action: String, val startId: Int)
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -70,7 +71,7 @@ class FocusTimerService : Service() {
             val command = if (millisUntilPhaseEnd == null) {
                 commands.receive()
             } else {
-                withTimeoutOrNull(millisUntilPhaseEnd.coerceAtMost(60_000L)) { commands.receive() }
+                withTimeoutOrNull(millisUntilPhaseEnd.coerceAtMost(1_000L)) { commands.receive() }
             }
 
             if (command != null) {
@@ -127,7 +128,7 @@ class FocusTimerService : Service() {
         return false
     }
 
-    /** Handles the timer's minute progress refresh and exact phase deadline without button races. */
+    /** Refreshes progress from the same deadline as the countdown, through the command loop. */
     private suspend fun processTimerTick(startId: Int): Boolean {
         val repository = BellTimeApplication.instance.focusSessionRepository
         val now = System.currentTimeMillis()
@@ -148,8 +149,11 @@ class FocusTimerService : Service() {
             refreshFocusWidget()
             syncPhaseAlarm(updated)
         } else {
-            // The native Chronometer ticks on its own. Refresh only the progress bar snapshot.
-            refreshFocusWidget()
+            updateNotification(current, now, alert = false)
+            if (now - lastWidgetRefreshMillis >= 60_000L) {
+                refreshFocusWidget()
+                lastWidgetRefreshMillis = now
+            }
         }
         if (updated.status == "COMPLETE") {
             stopForegroundCompat(remove = false)
@@ -231,19 +235,14 @@ class FocusTimerService : Service() {
         val title = if (session == null) "BellTime Focus Timer" else "$phase · ${session.subjectName}".trimEnd(' ', '·')
         val task = session?.taskTitle.orEmpty()
         
-        val remainingMillis = when (session?.status) {
-            "RUNNING" -> (session.phaseEndsAtMillis - System.currentTimeMillis()).coerceAtLeast(0L)
-            "PAUSED" -> session.pausedRemainingMillis.coerceAtLeast(0L)
-            else -> 0L
-        }
-        val totalSecs = (remainingMillis / 1000L).coerceAtLeast(0L)
+        val timing = FocusNotificationTiming.calculate(session?.status, session?.phaseEndsAtMillis ?: 0L,
+            session?.pausedRemainingMillis ?: 0L, session?.phaseDurationMillis ?: 1L, System.currentTimeMillis())
+        val totalSecs = timing.remainingSeconds
         val mins = totalSecs / 60L
         val secs = totalSecs % 60L
         val timeText = "${mins}m ${secs}s left"
 
-        val totalDuration = session?.phaseDurationMillis?.coerceAtLeast(1L) ?: 1L
-        val elapsed = (totalDuration - remainingMillis).coerceIn(0L, totalDuration)
-        val progress = (elapsed.toFloat() / totalDuration.toFloat()).coerceIn(0f, 1f)
+        val progress = timing.progress
         val progressValue = (progress * 1000).toInt()
 
         val contentText = buildString {
@@ -252,24 +251,21 @@ class FocusTimerService : Service() {
         }
 
         val builder = NotificationCompat.Builder(this, channelId)
-            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setSmallIcon(R.drawable.ic_bell_status_bar)
             .setContentTitle(title)
             .setContentText(if (session?.status == "PAUSED") "Paused · $timeText remaining" else contentText)
             .setContentIntent(openIntent)
             .setCategory(Notification.CATEGORY_PROGRESS)
             .setOngoing(session?.status == "RUNNING" || session?.status == "PAUSED")
             .setOnlyAlertOnce(!alert)
-            .setShowWhen(true)
+            .setShowWhen(session?.status == "RUNNING")
 
         if (session?.status == "RUNNING" || session?.status == "PAUSED") {
             builder.setProgress(1000, progressValue, false)
         }
 
         if (session?.status == "RUNNING") {
-            builder.setWhen(session.phaseEndsAtMillis).setUsesChronometer(true).also {
-                // Countdown orientation is API 24+; NotificationCompat ignores it silently below that.
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) it.setChronometerCountDown(true)
-            }
+            builder.setWhen(session.phaseEndsAtMillis).setUsesChronometer(false)
         } else if (session?.status == "PAUSED") {
             val millis = session.pausedRemainingMillis.coerceAtLeast(0L)
             builder.setWhen(nowPlus(millis)).setUsesChronometer(false)

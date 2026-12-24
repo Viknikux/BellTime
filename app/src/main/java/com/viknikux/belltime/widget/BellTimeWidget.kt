@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
@@ -29,6 +30,7 @@ import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.AndroidRemoteViews
 import androidx.glance.appwidget.ExperimentalGlanceRemoteViewsApi
 import androidx.glance.appwidget.LinearProgressIndicator
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
@@ -97,22 +99,29 @@ private data class LiveWidgetSnapshot(
 )
 
 class BellTimeWidget : GlanceAppWidget() {
+    override val sizeMode: SizeMode = SizeMode.Responsive(
+        setOf(
+            DpSize(110.dp, 110.dp), // 2x2
+            DpSize(250.dp, 110.dp), // 4x2
+            DpSize(250.dp, 250.dp)  // 4x4
+        )
+    )
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        // Always provide a usable widget tree. A temporary database/profile failure must
-        // not leave the launcher with an empty widget until the next manual refresh.
         val snapshot = try {
-            withTimeoutOrNull(8_000L) { loadSnapshot(context) } ?: run {
-                Log.w(TAG, "Widget data load exceeded 8 seconds; rendering a safe fallback")
-                LiveWidgetSnapshot()
-            }
+            withTimeoutOrNull(8_000L) { loadSnapshot(context) }
         } catch (error: kotlinx.coroutines.CancellationException) {
             throw error
         } catch (error: Throwable) {
             Log.e(TAG, "Unable to load live widget data", error)
-            runCatching { GlanceUpdateReceiver.scheduleWidgetTransition(context, null) }
-            runCatching { GlanceUpdateReceiver.scheduleWidgetProgressTick(context, active = false) }
-            LiveWidgetSnapshot()
+            null
         }
+        if (snapshot == null) {
+            WidgetSyncGuard.hideAndNotify(context)
+            provideContent { Box(modifier = GlanceModifier.fillMaxSize()) {} }
+            return
+        }
+        WidgetSyncGuard.recovered(context)
 
         provideContent {
             GlanceTheme {
@@ -124,7 +133,7 @@ class BellTimeWidget : GlanceAppWidget() {
     private suspend fun loadSnapshot(context: Context): LiveWidgetSnapshot {
         val app = context.applicationContext as? BellTimeApplication
         val database = app?.database ?: com.viknikux.belltime.data.database.BellTimeDatabase.getDatabase(context.applicationContext)
-        val settings = runCatching { database.appSettingsDao().getSettingsSync() }.getOrNull() ?: AppSettings()
+        val settings = database.appSettingsDao().getSettingsSync() ?: AppSettings()
         val now = DeveloperClock.nowMillis()
         val realNow = System.currentTimeMillis()
         val reminders = runCatching {
@@ -149,12 +158,12 @@ class BellTimeWidget : GlanceAppWidget() {
             .filter { it in 1..7 }
             .toSet()
             .ifEmpty { setOf(1, 2, 3, 4, 5) }
-        val dateOverride = runCatching { database.calendarDateOverrideDao().getForDate(todayIso) }.getOrNull()
-        val allOverrides = runCatching { database.calendarDateOverrideDao().getAllSync() }.getOrDefault(emptyList())
-        val rotation = runCatching { database.shiftRotationDao().getShiftRotationSync() }.getOrNull()
-        val allScheduleItems = runCatching { database.scheduleDao().getAllScheduleItemsWithSubjectSync() }.getOrDefault(emptyList())
-        val periodConfigs = runCatching { database.periodConfigDao().getAllPeriodConfigsSync() }.getOrDefault(emptyList())
-        val quickShifts = runCatching { database.quickShiftDao().getAllQuickShiftsSync() }.getOrDefault(emptyList())
+        val dateOverride = database.calendarDateOverrideDao().getForDate(todayIso)
+        val allOverrides = database.calendarDateOverrideDao().getAllSync()
+        val rotation = database.shiftRotationDao().getShiftRotationSync()
+        val allScheduleItems = database.scheduleDao().getAllScheduleItemsWithSubjectSync()
+        val periodConfigs = database.periodConfigDao().getAllPeriodConfigsSync()
+        val quickShifts = database.quickShiftDao().getAllQuickShiftsSync()
         val nextSchoolStart = NextSchoolDayResolver.resolve(
             nowMillis = now,
             scheduleItems = allScheduleItems,
@@ -196,6 +205,12 @@ class BellTimeWidget : GlanceAppWidget() {
                 offSchoolTitle = nonSchoolStatus.title,
                 offSchoolNote = nonSchoolStatus.note.takeIf(String::isNotBlank)
             )
+            WidgetSyncGuard.recordNextClass(
+                context,
+                nextSchoolStart?.subjectName,
+                nextSchoolStart?.classroom,
+                nextSchoolStart?.startTime
+            )
             GlanceUpdateReceiver.scheduleWidgetTransition(context, transition)
             GlanceUpdateReceiver.scheduleWidgetProgressTick(context, active = false)
             return snapshot
@@ -234,11 +249,23 @@ class BellTimeWidget : GlanceAppWidget() {
         val simulatedDayStart = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
             .atStartOfDay(zone).toInstant().toEpochMilli()
         val scheduleTransitionSimulated = when (periodState) {
-            is PeriodState.InClass -> resolvedItems.firstOrNull { it.scheduleItem.id == periodState.item.id }
-                ?.let { simulatedDayStart + it.endTimeMinutes * 60_000L }
-            is PeriodState.InBreak -> periodState.nextItem?.let { next ->
-                resolvedItems.firstOrNull { it.scheduleItem.id == next.id }
-                    ?.let { simulatedDayStart + it.startTimeMinutes * 60_000L }
+            is PeriodState.InClass -> {
+                val matched = resolvedItems.firstOrNull {
+                    it.periodIndex == periodState.item.periodIndex &&
+                        it.scheduleItem.subjectId == periodState.item.subjectId
+                } ?: resolvedItems.firstOrNull { it.scheduleItem.id == periodState.item.id && it.scheduleItem.id > 0L }
+                matched?.let { simulatedDayStart + it.endTimeMinutes * 60_000L }
+                    ?: (now + (periodState.remainingMinutes * 60 + periodState.remainingSeconds).coerceAtLeast(0) * 1_000L)
+            }
+            is PeriodState.InBreak -> {
+                val next = periodState.nextItem
+                val matched = next?.let { target ->
+                    resolvedItems.firstOrNull {
+                        it.periodIndex == target.periodIndex && it.scheduleItem.subjectId == target.subjectId
+                    } ?: resolvedItems.firstOrNull { it.scheduleItem.id == target.id && it.scheduleItem.id > 0L }
+                }
+                matched?.let { simulatedDayStart + it.startTimeMinutes * 60_000L }
+                    ?: (now + (periodState.remainingMinutes * 60 + periodState.remainingSeconds).coerceAtLeast(0) * 1_000L)
             }
             is PeriodState.OffHours -> if (periodState.isBeforeSchool) {
                 resolvedItems.minByOrNull { it.startTimeMinutes }
@@ -246,6 +273,18 @@ class BellTimeWidget : GlanceAppWidget() {
             } else null
             else -> null
         }
+        val dayScheduleJson = org.json.JSONArray().apply {
+            resolvedItems.sortedBy { it.startTimeMinutes }.forEach { item ->
+                put(org.json.JSONObject().apply {
+                    put("periodIndex", item.periodIndex)
+                    put("subject", item.subject?.name.orEmpty())
+                    put("room", item.scheduleItem.classroom.ifBlank { item.subject?.classroom.orEmpty() })
+                    put("startMin", item.startTimeMinutes)
+                    put("endMin", item.endTimeMinutes)
+                })
+            }
+        }.toString()
+        WidgetSyncGuard.recordDaySchedule(context, dayScheduleJson)
         val scheduleTransitionWall = scheduleTransitionSimulated?.let { realNow + (it - now) }
             ?: nextSchoolStart?.toWallClockMillis(now, realNow)
         val transition = scheduleTransitionWall?.takeIf { it > realNow }
@@ -256,12 +295,18 @@ class BellTimeWidget : GlanceAppWidget() {
             upcomingClass = upcomingClass,
             upcomingReminders = upcomingReminders,
             countdownEndAtMillis = when {
-                periodState is PeriodState.InClass || periodState is PeriodState.InBreak -> scheduleTransitionWall
-                periodState is PeriodState.OffHours && periodState.isBeforeSchool -> scheduleTransitionWall
+                periodState is PeriodState.InClass || periodState is PeriodState.InBreak -> transition
+                periodState is PeriodState.OffHours && periodState.isBeforeSchool -> transition
                 else -> null
             },
             transitionAtMillis = transition
         )
+        val (nextSub, nextRoom, nextStart) = when (periodState) {
+            is PeriodState.InClass -> Triple(periodState.nextSubjectName, periodState.nextClassroom, periodState.nextStartTime)
+            is PeriodState.InBreak -> Triple(periodState.nextSubjectName, periodState.nextClassroom, periodState.nextStartTime)
+            else -> Triple(upcomingClass?.subjectName, upcomingClass?.classroom, upcomingClass?.startTime)
+        }
+        WidgetSyncGuard.recordNextClass(context, nextSub, nextRoom, nextStart)
         GlanceUpdateReceiver.scheduleWidgetTransition(context, transition)
         GlanceUpdateReceiver.scheduleWidgetProgressTick(context, active = progressActive)
         return snapshot
@@ -311,7 +356,7 @@ private fun LiveCountdownWidget(snapshot: LiveWidgetSnapshot) {
         ?.let { runCatching { Color(AndroidColor.parseColor(it)) }.getOrNull() }
     val night = when (snapshot.settings.displayMode.uppercase()) {
         "LIGHT" -> false
-        "DARK", "OLED" -> true
+        "DARK", "OLED", "OLED_PLUS" -> true
         "TIME_CYCLE" -> java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) !in 7..18
         else -> (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
     }
@@ -481,7 +526,7 @@ private fun InClassCountdownContent(
         metadata = metadata.ifBlank { "Class in progress" },
         showPersonIcon = metadata.isNotBlank(),
         countdownLabel = "Remaining",
-        countdown = TimeUtils.formatSecondsToFormattedTime(state.remainingMinutes * 60 + state.remainingSeconds),
+        countdown = TimeUtils.formatSecondsToFormattedTime((state.remainingMinutes * 60 + state.remainingSeconds).coerceAtLeast(0)),
         countdownEndAtMillis = countdownEndAtMillis,
         progress = state.elapsedPercentage,
         palette = palette,
@@ -506,17 +551,18 @@ private fun BreakCountdownContent(
     size: androidx.compose.ui.unit.DpSize,
     countdownEndAtMillis: Long?
 ) {
+    val breakTitle = if (state.totalMinutes >= 10) "Long break" else "Short break"
     val metadata = listOfNotNull(
-        "Break time",
+        "${state.totalMinutes.coerceAtLeast(1)} min break",
         state.nextSubject?.teacher?.takeIf(String::isNotBlank),
         state.nextClassroom?.takeIf(String::isNotBlank)
     ).joinToString(" · ")
     StandardWidgetCard(
-        title = "Passing period",
+        title = breakTitle,
         metadata = metadata,
         showPersonIcon = !state.nextSubject?.teacher.isNullOrBlank() || !state.nextClassroom.isNullOrBlank(),
         countdownLabel = "Remaining",
-        countdown = TimeUtils.formatSecondsToFormattedTime(state.remainingMinutes * 60 + state.remainingSeconds),
+        countdown = TimeUtils.formatSecondsToFormattedTime((state.remainingMinutes * 60 + state.remainingSeconds).coerceAtLeast(0)),
         countdownEndAtMillis = countdownEndAtMillis,
         progress = state.elapsedPercentage,
         palette = palette,
@@ -770,7 +816,7 @@ private fun CountdownReadout(
     scale: WidgetScale
 ) {
     val context = LocalContext.current
-    val activeEnd = endAtMillis?.takeIf { it > System.currentTimeMillis() }
+    val activeEnd = endAtMillis?.takeIf { it > System.currentTimeMillis() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N }
     if (activeEnd == null) {
         Text(
             text = fallback,
@@ -887,11 +933,14 @@ private fun colorProvider(color: Color): ColorProvider = ColorProvider(color)
 
 private fun contrastingColor(color: Color): Color = if (color.luminance() > 0.45f) Color.Black else Color.White
 
-private fun formatCountdown(millis: Long): String {
-    val totalSeconds = (millis.coerceAtLeast(0L) / 1_000L).toInt()
-    val hours = totalSeconds / 3_600
-    val minutes = (totalSeconds % 3_600) / 60
-    val seconds = totalSeconds % 60
-    return if (hours > 0) "%02d:%02d:%02d".format(hours, minutes, seconds)
-    else "%02d:%02d".format(minutes, seconds)
+private fun formatRemainingMinutes(totalSeconds: Int): String {
+    val safeSeconds = totalSeconds.coerceAtLeast(0)
+    if (safeSeconds <= 0) return "Break"
+    val totalMinutes = (safeSeconds + 59) / 60
+    val hours = totalMinutes / 60
+    val minutes = totalMinutes % 60
+    return if (hours > 0) "${hours}h ${"%02d".format(minutes)}m" else "$minutes min"
 }
+
+private fun formatCountdown(millis: Long): String =
+    formatRemainingMinutes((millis.coerceAtLeast(0L) / 1_000L).toInt())

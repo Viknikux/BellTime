@@ -199,14 +199,13 @@ class DashboardViewModel(
             }.sortedWith(compareBy({ it.reminder.isCompleted }, { it.reminder.dueDateMillis }))
 
             val pendingTodayReminders = todayReminders.filter { !it.isCompleted }
+            val matchedScheduleItemIds = computeHighlightedScheduleItemIds(
+                items = adjustedItems,
+                reminders = pendingTodayReminders
+            )
 
             fun ResolvedScheduleItemWithSubject.withReminderCheck(): ResolvedScheduleItemWithSubject {
-                val hasReminder = pendingTodayReminders.any { reminder ->
-                    (reminder.subjectId != null && reminder.subjectId == this.subjectId) ||
-                    (reminder.linkedDayOfWeek == this.dayOfWeek && reminder.linkedPeriodIndex == this.periodIndex) ||
-                    (reminder.subjectId == null && this.subject != null && reminder.title.contains(this.subject.name, ignoreCase = true))
-                }
-                return this.copy(hasReminderDueToday = hasReminder)
+                return this.copy(hasReminderDueToday = this.id in matchedScheduleItemIds)
             }
 
             val remainingToday = adjustedItems.filter { it.endTimeMinutes * 60 > currentSeconds }
@@ -294,4 +293,46 @@ class DashboardViewModel(
             }
         }
     }
+}
+
+/**
+ * Resolves exactly which schedule item IDs should be highlighted for pending reminders today.
+ * - Period-linked reminders highlight only that exact period slot.
+ * - Subject-linked reminders without a period highlight only the first occurrence of that subject.
+ * - Unlinked reminders match only by whole-word boundary on subject names (>= 2 chars) to avoid
+ *   random substring matches on unrelated classes.
+ */
+internal fun computeHighlightedScheduleItemIds(
+    items: List<ResolvedScheduleItemWithSubject>,
+    reminders: List<Reminder>
+): Set<Long> {
+    if (items.isEmpty() || reminders.isEmpty()) return emptySet()
+    val ordered = items.sortedBy { it.periodIndex }
+    val matched = mutableSetOf<Long>()
+
+    for (reminder in reminders) {
+        when {
+            reminder.linkedPeriodIndex != null -> {
+                ordered.firstOrNull { item ->
+                    item.periodIndex == reminder.linkedPeriodIndex &&
+                        (reminder.linkedDayOfWeek == null || reminder.linkedDayOfWeek == item.dayOfWeek) &&
+                        (reminder.subjectId == null || reminder.subjectId == item.subjectId)
+                }?.let { matched += it.id }
+            }
+            reminder.subjectId != null -> {
+                ordered.firstOrNull { item ->
+                    item.subjectId == reminder.subjectId
+                }?.let { matched += it.id }
+            }
+            else -> {
+                val title = reminder.title
+                ordered.firstOrNull { item ->
+                    val name = item.subject?.name?.trim().orEmpty()
+                    name.length >= 2 && Regex("\\b${Regex.escape(name)}\\b", RegexOption.IGNORE_CASE)
+                        .containsMatchIn(title)
+                }?.let { matched += it.id }
+            }
+        }
+    }
+    return matched
 }

@@ -151,17 +151,27 @@ fun OnboardingFlowScreen(
         Page.PERSONALISATION -> "Personalisation"
     }
 
+    val isEmbeddedSettingsPage = currentPage in setOf(
+        Page.TIMETABLE,
+        Page.BELL_SCHEDULE,
+        Page.SHIFT_ROTATION,
+        Page.HOLIDAYS_BREAKS,
+        Page.PERSONALISATION,
+        Page.AI_IMPORT
+    )
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
             .nestedScroll(nestedScrollConnection),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(if (isEmbeddedSettingsPage) 4.dp else 12.dp)
     ) {
         if (currentPage != Page.WELCOME) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -260,7 +270,7 @@ fun OnboardingFlowScreen(
                     }
 
                     Page.CHOICE -> Column(
-                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         SetupOptionCard(
@@ -292,7 +302,7 @@ fun OnboardingFlowScreen(
                     }
 
                     Page.MANUAL_HUB -> Column(
-                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         SetupCategoryCard("Timetable Setup", "Required", "Add subjects and their slots for each school day.", Icons.Rounded.CalendarMonth) {
@@ -331,10 +341,11 @@ fun OnboardingFlowScreen(
             }
         }
 
-        if (currentPage != Page.WELCOME) {
+        if (currentPage == Page.CHOICE || currentPage == Page.MANUAL_HUB) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
                     .graphicsLayer { translationY = animatedBottomBarOffset },
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically

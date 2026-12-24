@@ -9,12 +9,18 @@ import android.os.Build
 import androidx.core.app.NotificationManagerCompat
 import androidx.glance.appwidget.updateAll
 import com.viknikux.belltime.BellTimeApplication
+import com.viknikux.belltime.automation.DndAutomationManager
+import com.viknikux.belltime.data.entity.AppSettings
+import com.viknikux.belltime.data.model.PeriodState
 import com.viknikux.belltime.service.LiveGlanceForegroundService
 import com.viknikux.belltime.util.DeveloperClock
+import com.viknikux.belltime.util.QuickShiftScheduleResolver
 import com.viknikux.belltime.util.SchoolDayStatusResolver
+import com.viknikux.belltime.util.ShiftRotationEngine
 import com.viknikux.belltime.util.TimeUtils
 import com.viknikux.belltime.widget.BellTimeWidget
 import com.viknikux.belltime.widget.FocusTimerWidget
+import com.viknikux.belltime.widget.WidgetSyncGuard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -25,57 +31,108 @@ class GlanceUpdateReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                // Notifications retain their minute refresh. The widgets themselves
-                // use system Chronometers and rebuild on schedule transitions plus a
-                // five-minute health refresh while the app's alarm loop is active.
+                // Notifications retain their minute refresh only during active school hours.
+                // Off-hours stay lightweight so we never call startForegroundService() in standby.
                 when (intent?.action) {
                     ACTION_NOTIFICATION_TICK -> {
-                        if (System.currentTimeMillis() / 60_000L % 5L == 0L) {
+                        if (System.currentTimeMillis() / 60_000L % 5L == 0L ||
+                            WidgetSyncGuard.missedBoundary(context, System.currentTimeMillis())
+                        ) {
                             runCatching { BellTimeWidget().updateAll(context) }
-                                .onFailure { it.printStackTrace() }
+                                .onFailure { WidgetSyncGuard.hideAndNotify(context); it.printStackTrace() }
                         }
                     }
                     ACTION_WIDGET_PROGRESS -> runCatching { BellTimeWidget().updateAll(context) }
                         .onFailure { it.printStackTrace() }
+                    ACTION_WIDGET_WATCHDOG -> {
+                        val updated = runCatching { BellTimeWidget().updateAll(context) }.isSuccess
+                        if (!updated || WidgetSyncGuard.missedBoundary(context, System.currentTimeMillis())) {
+                            WidgetSyncGuard.hideAndNotify(context)
+                        }
+                    }
                     else -> {
                         runCatching { BellTimeWidget().updateAll(context) }
-                            .onFailure { it.printStackTrace() }
+                            .onFailure { WidgetSyncGuard.hideAndNotify(context); it.printStackTrace() }
                         runCatching { FocusTimerWidget.refresh(context) }
                             .onFailure { it.printStackTrace() }
                     }
                 }
 
-                // Progress-only ticks refresh the widget snapshot without restarting the
-                // foreground notification service.
+                // Resolve whether school is actually in session before ever touching
+                // LiveGlanceForegroundService. Calling startForegroundService() during off-hours
+                // standby triggers Android 12+ background FGS restrictions / RemoteServiceException,
+                // which Samsung Device Care flags as "Constantly crashing".
                 if (intent?.action != ACTION_WIDGET_PROGRESS) {
-                    val suppressClassNotification = runCatching {
-                        val app = context.applicationContext as? BellTimeApplication
-                        val db = app?.database ?: com.viknikux.belltime.data.database.BellTimeDatabase.getDatabase(context.applicationContext)
-                        val override = db.calendarDateOverrideDao()
-                            .getForDate(TimeUtils.getTodayIsoDate(DeveloperClock.nowMillis()))
-                        SchoolDayStatusResolver.isExplicitNonSchoolOverride(override)
-                    }.getOrDefault(false)
+                    val evaluation = runCatching { evaluateSchoolState(context) }.getOrNull()
+                    val isSchoolActive = evaluation?.isSchoolActive == true
 
-                    if (suppressClassNotification) {
-                        cancelPeriodBoundary(context)
-                        LiveGlanceForegroundService.stop(context)
-                        NotificationManagerCompat.from(context)
-                            .cancel(LiveGlanceForegroundService.NOTIFICATION_ID)
-                    } else {
+                    if (evaluation != null && !DeveloperClock.state.value.enabled) {
+                        runCatching {
+                            DndAutomationManager.applyAutomation(context, isSchoolActive, evaluation.settings)
+                        }.onFailure { it.printStackTrace() }
+                    }
+
+                    if (isSchoolActive) {
                         try {
                             LiveGlanceForegroundService.startOrUpdate(context)
                         } catch (t: Throwable) {
                             t.printStackTrace()
                         }
+                        scheduleNextAlarm(context)
+                    } else {
+                        cancelPeriodBoundary(context)
+                        LiveGlanceForegroundService.stop(context)
+                        runCatching {
+                            NotificationManagerCompat.from(context)
+                                .cancel(LiveGlanceForegroundService.NOTIFICATION_ID)
+                        }
+                        scheduleNextOffHoursAlarm(context, evaluation?.periodState)
                     }
+                } else {
+                    scheduleNextAlarm(context)
                 }
-
-                // Keep the notification refreshed without rebuilding the Glance widgets.
-                scheduleNextAlarm(context)
             } finally {
                 pendingResult.finish()
             }
         }
+    }
+
+    private data class SchoolStateEvaluation(
+        val settings: AppSettings,
+        val periodState: PeriodState,
+        val isSchoolActive: Boolean
+    )
+
+    private suspend fun evaluateSchoolState(context: Context): SchoolStateEvaluation {
+        val app = context.applicationContext as? BellTimeApplication
+        val db = app?.database ?: com.viknikux.belltime.data.database.BellTimeDatabase.getDatabase(context.applicationContext)
+        val simulatedNow = DeveloperClock.nowMillis()
+        val todayIso = TimeUtils.getTodayIsoDate(simulatedNow)
+        val override = db.calendarDateOverrideDao().getForDate(todayIso)
+        val settings = db.appSettingsDao().getSettingsSync() ?: AppSettings()
+
+        if (SchoolDayStatusResolver.isExplicitNonSchoolOverride(override)) {
+            return SchoolStateEvaluation(settings, PeriodState.OffDay, false)
+        }
+
+        val todayDow = TimeUtils.getBellTimeDayOfWeek()
+        val activeRotation = db.shiftRotationDao().getShiftRotationSync()
+        val currentShift = ShiftRotationEngine.calculateActiveShift(simulatedNow, activeRotation)
+        val itemsWithSubject = db.scheduleDao().getScheduleForDayAndShiftWithSubjectSync(todayDow, currentShift)
+        val periodConfigs = db.periodConfigDao().getAllPeriodConfigsSync()
+        val quickShift = db.quickShiftDao().getQuickShiftForDateSync(todayIso)
+        val resolvedItems = QuickShiftScheduleResolver.resolveItems(
+            baseItems = itemsWithSubject,
+            periodConfigs = periodConfigs,
+            quickShift = quickShift,
+            activeShiftType = currentShift
+        )
+        val periodState = TimeUtils.determineDetailedPeriodStateResolved(
+            resolvedItems = resolvedItems,
+            isDatabaseEmpty = itemsWithSubject.isEmpty() && resolvedItems.isEmpty()
+        )
+        val isSchoolActive = periodState is PeriodState.InClass || periodState is PeriodState.InBreak
+        return SchoolStateEvaluation(settings, periodState, isSchoolActive)
     }
 
     companion object {
@@ -84,12 +141,15 @@ class GlanceUpdateReceiver : BroadcastReceiver() {
         const val ACTION_WIDGET_PREFETCH = "com.viknikux.belltime.ACTION_WIDGET_PREFETCH"
         const val ACTION_WIDGET_TRANSITION = "com.viknikux.belltime.ACTION_WIDGET_TRANSITION"
         const val ACTION_WIDGET_PROGRESS = "com.viknikux.belltime.ACTION_WIDGET_PROGRESS"
+        const val ACTION_WIDGET_WATCHDOG = "com.viknikux.belltime.ACTION_WIDGET_WATCHDOG"
         private const val ACTION_NOTIFICATION_TICK = "com.viknikux.belltime.ACTION_NOTIFICATION_TICK"
         private const val NOTIFICATION_TICK_REQUEST_CODE = 9001
         private const val BOUNDARY_REQUEST_CODE = 9002
         private const val WIDGET_PREFETCH_REQUEST_CODE = 9003
         private const val WIDGET_TRANSITION_REQUEST_CODE = 9004
         private const val WIDGET_PROGRESS_REQUEST_CODE = 9005
+        private const val WIDGET_WATCHDOG_REQUEST_CODE = 9006
+        private const val OFF_HOURS_CHECK_INTERVAL_MS = 15L * 60_000L
 
         fun scheduleNextAlarm(context: Context) {
             scheduleAlarm(
@@ -98,6 +158,34 @@ class GlanceUpdateReceiver : BroadcastReceiver() {
                 action = ACTION_NOTIFICATION_TICK,
                 triggerAtMillis = System.currentTimeMillis() + (60_000L - System.currentTimeMillis() % 60_000L)
             )
+        }
+
+        private fun scheduleNextOffHoursAlarm(context: Context, periodState: PeriodState?) {
+            val now = System.currentTimeMillis()
+            val minutesUntilStart = (periodState as? PeriodState.OffHours)
+                ?.takeIf { it.isBeforeSchool && it.minutesUntilStart in 1..15 }
+                ?.minutesUntilStart
+            val delayMillis = if (minutesUntilStart != null) {
+                (minutesUntilStart * 60_000L).coerceAtLeast(60_000L)
+            } else {
+                OFF_HOURS_CHECK_INTERVAL_MS
+            }
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            val intent = Intent(context, GlanceUpdateReceiver::class.java).apply {
+                action = ACTION_NOTIFICATION_TICK
+            }
+            val pendingIntent = PendingIntent.getBroadcast(
+                context,
+                NOTIFICATION_TICK_REQUEST_CODE,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            // Use inexact allow-while-idle off-hours to avoid waking Doze every minute.
+            try {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, now + delayMillis, pendingIntent)
+            } catch (_: SecurityException) {
+                // Ignore if alarms are restricted by the OS.
+            }
         }
 
         fun scheduleWidgetTransition(context: Context, endAtMillis: Long?) {
@@ -117,6 +205,9 @@ class GlanceUpdateReceiver : BroadcastReceiver() {
                 ACTION_WIDGET_TRANSITION,
                 plan.transitionAtMillis
             )
+            scheduleOrCancel(context, WIDGET_WATCHDOG_REQUEST_CODE, ACTION_WIDGET_WATCHDOG,
+                plan.transitionAtMillis?.plus(WidgetSyncGuard.GRACE_MILLIS))
+            WidgetSyncGuard.recordBoundary(context, plan.transitionAtMillis)
         }
 
         fun scheduleWidgetProgressTick(context: Context, active: Boolean) {
@@ -174,6 +265,8 @@ class GlanceUpdateReceiver : BroadcastReceiver() {
             cancelAlarm(context, WIDGET_PREFETCH_REQUEST_CODE, ACTION_WIDGET_PREFETCH)
             cancelAlarm(context, WIDGET_TRANSITION_REQUEST_CODE, ACTION_WIDGET_TRANSITION)
             cancelAlarm(context, WIDGET_PROGRESS_REQUEST_CODE, ACTION_WIDGET_PROGRESS)
+            cancelAlarm(context, WIDGET_WATCHDOG_REQUEST_CODE, ACTION_WIDGET_WATCHDOG)
+            WidgetSyncGuard.recordBoundary(context, null)
         }
 
         private fun cancelAlarm(context: Context, requestCode: Int, action: String) {

@@ -141,6 +141,7 @@
                 <action android:name="com.viknikux.belltime.ACTION_WIDGET_PREFETCH" />
                 <action android:name="com.viknikux.belltime.ACTION_WIDGET_TRANSITION" />
                 <action android:name="com.viknikux.belltime.ACTION_WIDGET_PROGRESS" />
+                <action android:name="com.viknikux.belltime.ACTION_WIDGET_WATCHDOG" />
                 <action android:name="com.viknikux.belltime.ACTION_NOTIFICATION_TICK" />
             </intent-filter>
         </receiver>

@@ -29,6 +29,8 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         if (intent?.action != ACTION_REMINDER_DUE) return
         val reminderId = intent.getLongExtra(EXTRA_REMINDER_ID, -1L)
         if (reminderId <= 0L) return
+        val offsetIndex = intent.getIntExtra(EXTRA_OFFSET_INDEX, 0)
+        val offsetMinutes = intent.getIntExtra(EXTRA_ALERT_OFFSET_MINUTES, 0)
         val pendingResult = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
@@ -37,14 +39,9 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                 if (settings?.reminderNotificationsEnabled == false) return@launch
                 val reminder = app.database.reminderDao().getReminderById(reminderId)
                     ?.takeUnless { it.isCompleted } ?: return@launch
-                val dateOverride = app.database.calendarDateOverrideDao()
-                    .getForDate(TimeUtils.getTodayIsoDate(reminder.dueDateMillis))
-                if (SchoolDayStatusResolver.isExplicitNonSchoolOverride(dateOverride)) {
-                    cancelNotification(context, reminder.id)
-                    return@launch
-                }
+                // Reminders now fire on ALL days, including weekends and holidays.
                 val subject = reminder.subjectId?.let { app.database.subjectDao().getSubjectById(it) }
-                showNotification(context, reminder, subject?.name)
+                showNotification(context, reminder, subject?.name, offsetIndex, offsetMinutes)
             } catch (_: Exception) {
                 // An invalidated reminder or unavailable profile should not crash the receiver.
             } finally {
@@ -53,7 +50,13 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun showNotification(context: Context, reminder: Reminder, subjectName: String?) {
+    private fun showNotification(
+        context: Context,
+        reminder: Reminder,
+        subjectName: String?,
+        offsetIndex: Int,
+        offsetMinutes: Int
+    ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.createNotificationChannel(
@@ -67,17 +70,23 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
             putExtra(ProfileRestartManager.EXTRA_INITIAL_ROUTE, "study")
         }
         val contentIntent = PendingIntent.getActivity(
-            context, reminder.id.toInt(), openIntent,
+            context, (reminder.id * 100 + offsetIndex).toInt(), openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val offsetLabel = when {
+            offsetMinutes <= 0 -> "Due now"
+            offsetMinutes % 1440 == 0 -> "In ${offsetMinutes / 1440}d"
+            offsetMinutes % 60 == 0 -> "In ${offsetMinutes / 60}h"
+            else -> "In ${offsetMinutes}m"
+        }
         val association = buildList {
             subjectName?.takeIf(String::isNotBlank)?.let(::add)
             reminder.linkedDayOfWeek?.let { add("${WeekdayNames.getOrElse(it - 1) { "Day $it" }}${reminder.linkedPeriodIndex?.let { period -> " · Period $period" }.orEmpty()}") }
         }.joinToString(" · ")
         val due = SimpleDateFormat("EEE, MMM d · h:mm a", Locale.getDefault()).format(Date(reminder.dueDateMillis))
-        val content = listOfNotNull(association.takeIf(String::isNotBlank), due).joinToString(" · ")
+        val content = listOfNotNull(offsetLabel, association.takeIf(String::isNotBlank), due).joinToString(" · ")
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_bell_status_bar)
             .setContentTitle(reminder.title)
             .setContentText(content)
             .setStyle(NotificationCompat.BigTextStyle().bigText(content))
@@ -86,7 +95,7 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
             .setContentIntent(contentIntent)
             .build()
         try {
-            NotificationManagerCompat.from(context).notify(notificationId(reminder.id), notification)
+            NotificationManagerCompat.from(context).notify(notificationId(reminder.id, offsetIndex), notification)
         } catch (_: SecurityException) {
             // Notifications stay disabled until the user grants Android notification access.
         }
@@ -95,14 +104,19 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_REMINDER_DUE = "com.viknikux.belltime.ACTION_REMINDER_DUE"
         const val EXTRA_REMINDER_ID = "com.viknikux.belltime.extra.REMINDER_ID"
+        const val EXTRA_OFFSET_INDEX = "com.viknikux.belltime.extra.OFFSET_INDEX"
+        const val EXTRA_ALERT_OFFSET_MINUTES = "com.viknikux.belltime.extra.ALERT_OFFSET_MINUTES"
         private const val CHANNEL_ID = "belltime_study_reminders"
         private const val NOTIFICATION_ID_BASE = 30_000
         private val WeekdayNames = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
         fun cancelNotification(context: Context, reminderId: Long) {
-            runCatching { NotificationManagerCompat.from(context).cancel(notificationId(reminderId)) }
+            for (i in 0..19) {
+                runCatching { NotificationManagerCompat.from(context).cancel(notificationId(reminderId, i)) }
+            }
         }
 
-        private fun notificationId(reminderId: Long) = NOTIFICATION_ID_BASE + reminderId.toInt()
+        private fun notificationId(reminderId: Long, offsetIndex: Int) =
+            NOTIFICATION_ID_BASE + (reminderId * 20 + offsetIndex).toInt()
     }
 }

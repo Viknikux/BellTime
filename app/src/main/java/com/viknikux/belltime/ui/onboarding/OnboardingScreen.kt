@@ -479,6 +479,18 @@ fun OnboardingScreen(
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }
+
+                            if (state.existingScheduleItems.isNotEmpty() || state.statusMessage.contains("import", ignoreCase = true) || state.statusMessage.contains("parsed", ignoreCase = true)) {
+                                Button(
+                                    onClick = requestNotificationPermissionAndBack,
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                ) {
+                                    Text("Next / Done", fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
                     }
                 } else {
