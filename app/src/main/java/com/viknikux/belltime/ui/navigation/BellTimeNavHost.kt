@@ -131,40 +131,24 @@ import com.viknikux.belltime.data.entity.AppSettings
 
 
 private fun toNavKey(key: Any?): NavKey {
-    return when (key) {
-        is NavKey -> key
-        is String -> when (key.lowercase()) {
-            "dashboard", "glance", "dashboardroute" -> DashboardRoute
-            "timetable", "schedule", "timetableroute" -> TimetableRoute
-            "quickshift", "quick_shift", "quickshiftroute" -> QuickShiftRoute
-            "shiftrotation", "rotation", "shiftrotationroute" -> ShiftRotationRoute
-            "settings", "settingsroute" -> SettingsRoute
-            "navigationbarsettings", "navigation_bar_settings", "navbarsettings" -> NavigationBarSettingsRoute
-            "academicsettings", "academic_settings", "academicsettingsroute" -> AcademicSettingsRoute
-            "about", "aboutroute" -> AboutRoute
-            "developermode", "developermoderoute" -> DeveloperModeRoute
-            "focus", "focustimer", "focustimerroute" -> FocusTimerRoute()
-            "study", "studyroute" -> StudyRoute()
-            "onboarding", "onboardingroute" -> OnboardingRoute
-            else -> DashboardRoute
-        }
-        else -> {
-            val str = key?.toString()?.lowercase() ?: ""
-            when {
-                str.contains("timetable") -> TimetableRoute
-                str.contains("quickshift") -> QuickShiftRoute
-                str.contains("shiftrotation") -> ShiftRotationRoute
-                str.contains("navigationbarsettings") || str.contains("navbarsettings") -> NavigationBarSettingsRoute
-                str.contains("academic") -> AcademicSettingsRoute
-                str.contains("settings") -> SettingsRoute
-                str.contains("about") -> AboutRoute
-                str.contains("developer") -> DeveloperModeRoute
-                str.contains("focus") -> FocusTimerRoute()
-                str.contains("study") -> StudyRoute()
-                str.contains("onboarding") -> OnboardingRoute
-                else -> DashboardRoute
-            }
-        }
+    if (key is NavKey) return key
+    // Navigation 3's NavDisplay passes contentKey strings (e.g. "StudyRoute(initialReminderId=null)"
+    // for data-class routes), so match by substring rather than exact string equality.
+    val str = key?.toString()?.lowercase() ?: return DashboardRoute
+    return when {
+        str.contains("navigationbarsettings") || str.contains("navbarsettings") -> NavigationBarSettingsRoute
+        str.contains("academicsettings") || str.contains("academic_settings") -> AcademicSettingsRoute
+        str.contains("shiftrotation") || str == "rotation" -> ShiftRotationRoute
+        str.contains("quickshift") || str.contains("quick_shift") -> QuickShiftRoute
+        str.contains("timetable") || str == "schedule" -> TimetableRoute
+        str.contains("developermode") || str.contains("developer") -> DeveloperModeRoute
+        str.contains("about") -> AboutRoute
+        str.contains("settings") -> SettingsRoute
+        str.contains("focustimer") || str.contains("focus") -> FocusTimerRoute()
+        str.contains("study") -> StudyRoute()
+        str.contains("backupimport") -> BackupImportRoute()
+        str.contains("onboarding") -> OnboardingRoute
+        else -> DashboardRoute
     }
 }
 
