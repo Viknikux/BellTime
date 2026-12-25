@@ -111,11 +111,26 @@ class GlanceUpdateReceiver : BroadcastReceiver() {
         val override = db.calendarDateOverrideDao().getForDate(todayIso)
         val settings = db.appSettingsDao().getSettingsSync() ?: AppSettings()
 
-        if (SchoolDayStatusResolver.isExplicitNonSchoolOverride(override)) {
+        val todayDow = TimeUtils.getBellTimeDayOfWeekAt(simulatedNow)
+        val schoolDays = settings.activeSchoolDays.split(',')
+            .mapNotNull(String::toIntOrNull)
+            .filter { it in 1..7 }
+            .toSet()
+            .ifEmpty { setOf(1, 2, 3, 4, 5) }
+        val nonSchoolStatus = SchoolDayStatusResolver.resolve(
+            dayOfWeek = todayDow,
+            activeDays = schoolDays,
+            override = override,
+            dateIso = todayIso,
+            winterBreakStartIso = settings.winterBreakStartIso,
+            winterBreakEndIso = settings.winterBreakEndIso,
+            summerBreakStartIso = settings.summerBreakStartIso,
+            summerBreakEndIso = settings.summerBreakEndIso,
+            permanentHolidays = settings.permanentHolidays
+        )
+        if (nonSchoolStatus != null) {
             return SchoolStateEvaluation(settings, PeriodState.OffDay, false)
         }
-
-        val todayDow = TimeUtils.getBellTimeDayOfWeek()
         val activeRotation = db.shiftRotationDao().getShiftRotationSync()
         val currentShift = ShiftRotationEngine.calculateActiveShift(simulatedNow, activeRotation)
         val itemsWithSubject = db.scheduleDao().getScheduleForDayAndShiftWithSubjectSync(todayDow, currentShift)

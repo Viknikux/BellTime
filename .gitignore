@@ -24,6 +24,9 @@ local.properties
 # Website folder
 website/
 
+# Closed-source BellTime Live service (never commit to GPLv3 repo)
+BellTime Live/
+
 # Temporary artifacts & scratch scripts
 .artifacts/
 scratch/

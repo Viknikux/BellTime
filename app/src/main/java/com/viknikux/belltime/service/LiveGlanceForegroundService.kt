@@ -143,13 +143,28 @@ class LiveGlanceForegroundService : Service() {
                     isDatabaseEmpty = itemsWithSubject.isEmpty() && resolvedItems.isEmpty()
                 )
 
-                val dateOverride = database.calendarDateOverrideDao()
-                    .getForDate(TimeUtils.getTodayIsoDate(simulatedNow))
-                val isExplicitNonSchoolDay = com.viknikux.belltime.util.SchoolDayStatusResolver
-                    .isExplicitNonSchoolOverride(dateOverride)
-                val isSchoolActive = !isExplicitNonSchoolDay &&
+                val todayIso = TimeUtils.getTodayIsoDate(simulatedNow)
+                val dateOverride = database.calendarDateOverrideDao().getForDate(todayIso)
+                val schoolDays = settings.activeSchoolDays.split(',')
+                    .mapNotNull(String::toIntOrNull)
+                    .filter { it in 1..7 }
+                    .toSet()
+                    .ifEmpty { setOf(1, 2, 3, 4, 5) }
+                val nonSchoolStatus = com.viknikux.belltime.util.SchoolDayStatusResolver.resolve(
+                    dayOfWeek = todayDow,
+                    activeDays = schoolDays,
+                    override = dateOverride,
+                    dateIso = todayIso,
+                    winterBreakStartIso = settings.winterBreakStartIso,
+                    winterBreakEndIso = settings.winterBreakEndIso,
+                    summerBreakStartIso = settings.summerBreakStartIso,
+                    summerBreakEndIso = settings.summerBreakEndIso,
+                    permanentHolidays = settings.permanentHolidays
+                )
+                val isNonSchoolDay = nonSchoolStatus != null
+                val isSchoolActive = !isNonSchoolDay &&
                     (periodState is PeriodState.InClass || periodState is PeriodState.InBreak)
-                if (isExplicitNonSchoolDay) {
+                if (isNonSchoolDay) {
                     GlanceUpdateReceiver.cancelPeriodBoundary(this@LiveGlanceForegroundService)
                 } else when (periodState) {
                     is PeriodState.InClass -> GlanceUpdateReceiver.schedulePeriodBoundary(

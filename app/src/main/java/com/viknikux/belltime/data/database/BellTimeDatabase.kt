@@ -235,8 +235,17 @@ abstract class BellTimeDatabase : RoomDatabase() {
 
         private val MIGRATION_15_16 = object : Migration(15, 16) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE app_settings ADD COLUMN navigationBarAppearance TEXT NOT NULL DEFAULT 'TRANSPARENT'")
-                db.execSQL("ALTER TABLE app_settings ADD COLUMN navigationBarHaptics INTEGER NOT NULL DEFAULT 1")
+                val columns = mutableSetOf<String>()
+                db.query("PRAGMA table_info(`app_settings`)").use { cursor ->
+                    val nameColumn = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) if (nameColumn >= 0) columns += cursor.getString(nameColumn)
+                }
+                if ("navigationBarAppearance" !in columns) {
+                    db.execSQL("ALTER TABLE app_settings ADD COLUMN navigationBarAppearance TEXT NOT NULL DEFAULT 'GLASSMORPHISM'")
+                }
+                if ("navigationBarHaptics" !in columns) {
+                    db.execSQL("ALTER TABLE app_settings ADD COLUMN navigationBarHaptics INTEGER NOT NULL DEFAULT 1")
+                }
             }
         }
 
@@ -388,9 +397,25 @@ abstract class BellTimeDatabase : RoomDatabase() {
                     val nameColumn = cursor.getColumnIndex("name")
                     while (cursor.moveToNext()) if (nameColumn >= 0) columns += cursor.getString(nameColumn)
                 }
-                if ("warmOpenCount" !in columns) {
-                    db.execSQL("ALTER TABLE daily_usage_stats ADD COLUMN warmOpenCount INTEGER NOT NULL DEFAULT 0")
+                // Rebuild without SQL DEFAULT because DailyUsageStat.warmOpenCount has no
+                // @ColumnInfo(defaultValue = ...). Leaving DEFAULT 0 causes Room's TableInfo
+                // check to crash on update from v20/v21 while keeping fresh v24 installs identical.
+                db.execSQL("DROP TABLE IF EXISTS daily_usage_stats_new")
+                db.execSQL(
+                    "CREATE TABLE daily_usage_stats_new (" +
+                        "dateIso TEXT NOT NULL PRIMARY KEY, " +
+                        "openCount INTEGER NOT NULL, " +
+                        "warmOpenCount INTEGER NOT NULL)"
+                )
+                if (columns.isNotEmpty()) {
+                    val warmExpr = if ("warmOpenCount" in columns) "warmOpenCount" else "0"
+                    db.execSQL(
+                        "INSERT INTO daily_usage_stats_new (dateIso, openCount, warmOpenCount) " +
+                            "SELECT dateIso, openCount, $warmExpr FROM daily_usage_stats"
+                    )
+                    db.execSQL("DROP TABLE daily_usage_stats")
                 }
+                db.execSQL("ALTER TABLE daily_usage_stats_new RENAME TO daily_usage_stats")
             }
         }
 
@@ -414,18 +439,137 @@ abstract class BellTimeDatabase : RoomDatabase() {
                     val nameColumn = cursor.getColumnIndex("name")
                     while (cursor.moveToNext()) if (nameColumn >= 0) columns += cursor.getString(nameColumn)
                 }
-                if ("liquidGlassDistortionStrength" !in columns) {
-                    db.execSQL("ALTER TABLE app_settings ADD COLUMN liquidGlassDistortionStrength REAL NOT NULL DEFAULT 1.0")
+
+                // Rebuild app_settings to match AppSettings.kt exactly for upgraders from v16–v23.
+                // Earlier MIGRATION_15_16 created navigationBarAppearance with DEFAULT 'TRANSPARENT',
+                // whereas Room expects DEFAULT 'GLASSMORPHISM'. Rebuilding preserves all user values
+                // verbatim without triggering a destructive migration.
+                fun colOr(name: String, fallback: String): String =
+                    if (name in columns) "COALESCE(`$name`, $fallback)" else fallback
+
+                db.execSQL("DROP TABLE IF EXISTS app_settings_new")
+                db.execSQL(
+                    "CREATE TABLE app_settings_new (" +
+                        "id INTEGER NOT NULL PRIMARY KEY, " +
+                        "accentColor TEXT NOT NULL, " +
+                        "displayMode TEXT NOT NULL, " +
+                        "isDndAutoEnabled INTEGER NOT NULL, " +
+                        "dndMode TEXT NOT NULL, " +
+                        "dndRestoreMode TEXT NOT NULL, " +
+                        "opacityWidget REAL NOT NULL, " +
+                        "offHoursWidgetMode TEXT NOT NULL, " +
+                        "widgetBackgroundColor TEXT NOT NULL DEFAULT 'SYSTEM', " +
+                        "navigationBarMode TEXT NOT NULL DEFAULT 'FLOATING', " +
+                        "disableAnimations INTEGER NOT NULL DEFAULT 0, " +
+                        "disableNavBarAutohide INTEGER NOT NULL DEFAULT 0, " +
+                        "liquidGlassDistortionStrength REAL NOT NULL DEFAULT 1.0, " +
+                        "glassReflectionStrength REAL NOT NULL DEFAULT 1.0, " +
+                        "glassReflectionSensitivity REAL NOT NULL DEFAULT 1.0, " +
+                        "liquidGlassBounciness REAL NOT NULL DEFAULT 0.5, " +
+                        "navigationBarAppearance TEXT NOT NULL DEFAULT 'GLASSMORPHISM', " +
+                        "navigationBarHaptics INTEGER NOT NULL DEFAULT 1, " +
+                        "hapticStrength TEXT NOT NULL DEFAULT 'MEDIUM', " +
+                        "isGaussianBlurEnabled INTEGER NOT NULL DEFAULT 1, " +
+                        "blurRadius REAL NOT NULL DEFAULT 24.0, " +
+                        "isGlassmorphismEnabled INTEGER NOT NULL DEFAULT 1, " +
+                        "pillOpacity REAL NOT NULL DEFAULT 0.85, " +
+                        "isPillBlurEnabled INTEGER NOT NULL DEFAULT 1, " +
+                        "pillStyle TEXT NOT NULL DEFAULT 'PILL', " +
+                        "navBarBackgroundColor TEXT NOT NULL DEFAULT 'SYSTEM', " +
+                        "navBarHighlighterColor TEXT NOT NULL DEFAULT 'SYSTEM', " +
+                        "navBarHighlighterOpacity REAL NOT NULL DEFAULT 0.85, " +
+                        "isNavBarHighlighterBlurEnabled INTEGER NOT NULL DEFAULT 0, " +
+                        "activeSchoolDays TEXT NOT NULL DEFAULT '1,2,3,4,5', " +
+                        "focusMinutes INTEGER NOT NULL DEFAULT 25, " +
+                        "shortBreakMinutes INTEGER NOT NULL DEFAULT 5, " +
+                        "longBreakMinutes INTEGER NOT NULL DEFAULT 15, " +
+                        "focusIntervalsBeforeLongBreak INTEGER NOT NULL DEFAULT 4, " +
+                        "focusTargetRounds INTEGER NOT NULL DEFAULT 4, " +
+                        "focusAutoStartBreaks INTEGER NOT NULL DEFAULT 0, " +
+                        "focusAutoStartWork INTEGER NOT NULL DEFAULT 0, " +
+                        "focusAlertMethod TEXT NOT NULL DEFAULT 'NOTIFICATION', " +
+                        "focusAlertTone TEXT NOT NULL DEFAULT 'DEFAULT', " +
+                        "reminderNotificationsEnabled INTEGER NOT NULL DEFAULT 1, " +
+                        "defaultReminderLeadMinutes INTEGER NOT NULL DEFAULT 0, " +
+                        "onboardingCompleted INTEGER NOT NULL DEFAULT 0, " +
+                        "winterBreakStartIso TEXT NOT NULL DEFAULT '', " +
+                        "winterBreakEndIso TEXT NOT NULL DEFAULT '', " +
+                        "summerBreakStartIso TEXT NOT NULL DEFAULT '', " +
+                        "summerBreakEndIso TEXT NOT NULL DEFAULT '', " +
+                        "permanentHolidays TEXT NOT NULL DEFAULT '')"
+                )
+
+                if (columns.isNotEmpty()) {
+                    db.execSQL(
+                        "INSERT INTO app_settings_new (" +
+                            "id, accentColor, displayMode, isDndAutoEnabled, dndMode, dndRestoreMode, " +
+                            "opacityWidget, offHoursWidgetMode, widgetBackgroundColor, navigationBarMode, " +
+                            "disableAnimations, disableNavBarAutohide, liquidGlassDistortionStrength, " +
+                            "glassReflectionStrength, glassReflectionSensitivity, liquidGlassBounciness, " +
+                            "navigationBarAppearance, navigationBarHaptics, hapticStrength, " +
+                            "isGaussianBlurEnabled, blurRadius, isGlassmorphismEnabled, pillOpacity, " +
+                            "isPillBlurEnabled, pillStyle, navBarBackgroundColor, navBarHighlighterColor, " +
+                            "navBarHighlighterOpacity, isNavBarHighlighterBlurEnabled, activeSchoolDays, " +
+                            "focusMinutes, shortBreakMinutes, longBreakMinutes, focusIntervalsBeforeLongBreak, " +
+                            "focusTargetRounds, focusAutoStartBreaks, focusAutoStartWork, focusAlertMethod, " +
+                            "focusAlertTone, reminderNotificationsEnabled, defaultReminderLeadMinutes, " +
+                            "onboardingCompleted, winterBreakStartIso, winterBreakEndIso, " +
+                            "summerBreakStartIso, summerBreakEndIso, permanentHolidays" +
+                            ") SELECT " +
+                            listOf(
+                                colOr("id", "1"),
+                                colOr("accentColor", "'SYSTEM'"),
+                                colOr("displayMode", "'SYSTEM'"),
+                                colOr("isDndAutoEnabled", "0"),
+                                colOr("dndMode", "'DND'"),
+                                colOr("dndRestoreMode", "'RESTORE_PREVIOUS'"),
+                                colOr("opacityWidget", "1.0"),
+                                colOr("offHoursWidgetMode", "'NOT_IN_SCHOOL'"),
+                                colOr("widgetBackgroundColor", "'SYSTEM'"),
+                                colOr("navigationBarMode", "'FLOATING'"),
+                                colOr("disableAnimations", "0"),
+                                colOr("disableNavBarAutohide", "0"),
+                                colOr("liquidGlassDistortionStrength", "1.0"),
+                                colOr("glassReflectionStrength", "1.0"),
+                                colOr("glassReflectionSensitivity", "1.0"),
+                                colOr("liquidGlassBounciness", "0.5"),
+                                colOr("navigationBarAppearance", "'GLASSMORPHISM'"),
+                                colOr("navigationBarHaptics", "1"),
+                                colOr("hapticStrength", "'MEDIUM'"),
+                                colOr("isGaussianBlurEnabled", "1"),
+                                colOr("blurRadius", "24.0"),
+                                colOr("isGlassmorphismEnabled", "1"),
+                                colOr("pillOpacity", "0.85"),
+                                colOr("isPillBlurEnabled", "1"),
+                                colOr("pillStyle", "'PILL'"),
+                                colOr("navBarBackgroundColor", "'SYSTEM'"),
+                                colOr("navBarHighlighterColor", "'SYSTEM'"),
+                                colOr("navBarHighlighterOpacity", "0.85"),
+                                colOr("isNavBarHighlighterBlurEnabled", "0"),
+                                colOr("activeSchoolDays", "'1,2,3,4,5'"),
+                                colOr("focusMinutes", "25"),
+                                colOr("shortBreakMinutes", "5"),
+                                colOr("longBreakMinutes", "15"),
+                                colOr("focusIntervalsBeforeLongBreak", "4"),
+                                colOr("focusTargetRounds", "4"),
+                                colOr("focusAutoStartBreaks", "0"),
+                                colOr("focusAutoStartWork", "0"),
+                                colOr("focusAlertMethod", "'NOTIFICATION'"),
+                                colOr("focusAlertTone", "'DEFAULT'"),
+                                colOr("reminderNotificationsEnabled", "1"),
+                                colOr("defaultReminderLeadMinutes", "0"),
+                                colOr("onboardingCompleted", "0"),
+                                colOr("winterBreakStartIso", "''"),
+                                colOr("winterBreakEndIso", "''"),
+                                colOr("summerBreakStartIso", "''"),
+                                colOr("summerBreakEndIso", "''"),
+                                colOr("permanentHolidays", "''")
+                            ).joinToString(", ") +
+                            " FROM app_settings"
+                    )
+                    db.execSQL("DROP TABLE app_settings")
                 }
-                if ("glassReflectionStrength" !in columns) {
-                    db.execSQL("ALTER TABLE app_settings ADD COLUMN glassReflectionStrength REAL NOT NULL DEFAULT 1.0")
-                }
-                if ("glassReflectionSensitivity" !in columns) {
-                    db.execSQL("ALTER TABLE app_settings ADD COLUMN glassReflectionSensitivity REAL NOT NULL DEFAULT 1.0")
-                }
-                if ("liquidGlassBounciness" !in columns) {
-                    db.execSQL("ALTER TABLE app_settings ADD COLUMN liquidGlassBounciness REAL NOT NULL DEFAULT 0.5")
-                }
+                db.execSQL("ALTER TABLE app_settings_new RENAME TO app_settings")
             }
         }
 
